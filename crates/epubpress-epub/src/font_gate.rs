@@ -68,4 +68,34 @@ mod tests {
             assert!(unique.contains(&ch), "Thiếu ký tự {ch}");
         }
     }
+
+    #[test]
+    fn font_gate_passes_bundled_static_ttf() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/assets/fonts");
+        let mut families = 0;
+        for entry in std::fs::read_dir(&root).expect("fonts dir") {
+            let dir = entry.expect("entry").path();
+            if !dir.is_dir() {
+                continue;
+            }
+            families += 1;
+            for file in [
+                "Medium.ttf",
+                "MediumItalic.ttf",
+                "Bold.ttf",
+                "BoldItalic.ttf",
+            ] {
+                let path = dir.join(file);
+                let bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("thiếu {path:?}"));
+                let audit = audit_ttf_font(&bytes).expect("parse ttf");
+                assert!(!audit.is_variable_font, "{path:?} là Variable Font");
+                assert!(
+                    audit.missing_chars.is_empty(),
+                    "{path:?} thiếu dấu: {:?}",
+                    audit.missing_chars
+                );
+            }
+        }
+        assert_eq!(families, 7, "cần đủ 7 họ font trong app/assets/fonts");
+    }
 }
