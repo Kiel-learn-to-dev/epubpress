@@ -40,11 +40,11 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
 | Phase | Phiên bản | Crate chính | Số Task | Mục tiêu nghiệm thu (Phase Gate) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 0** | v1 | Workspace + `app` | 4 | `epubpress.exe` release RAM rảnh < 50 MB; chốt bộ Static TTF sau test mắt thật trên Savi 6S |
-| **Phase 1** | v1 | `epubpress-core` | 7 | `BookIR` chuẩn NFC, SHA-256 streaming, Config JSON, SQLite WAL checkpoint/resume pass 100% test |
+| **Phase 1** | v1 | `epubpress-core` | 8 | `BookIR` chuẩn NFC, SHA-256 streaming, Config JSON, SQLite WAL checkpoint/resume pass 100% test |
 | **Phase 2** | v1 | `epubpress-ingest` | 7 | Đọc được `.txt`, `.md`, `.epub`, `.docx`, `.fb2`, `.mobi`/`.azw3`/`.prc` về chung `BookIR`; chặn DRM & cảnh báo TCVN3/VNI |
-| **Phase 3** | v1 | `epubpress-epub` | 10 | Re-cook EPUB bẩn không AI < 1s, pass cổng 146 dấu + `epubveri`, đọc đẹp trên Savi 6S qua OneDrive |
+| **Phase 3** | v1 | `epubpress-epub` | 11 | Re-cook EPUB bẩn không AI < 1s, pass cổng 146 dấu + `epubveri`, đọc đẹp trên Savi 6S qua OneDrive |
 | **Phase 4** | v1 | `epubpress-ai` | 6 | Mock HTTP test pass cho token cap 800, overlap 2–3 câu, protected terms, Levenshtein > 15% & AI TOC 3A/3B |
-| **Phase 5** | v1 | `app` | 5 | UI Bento Grid đủ 3 phân khu + 4 tab Preview; chạy E2E có AI, tắt app mở lại resume tới khi xuất OneDrive |
+| **Phase 5** | v1 | `app` | 8 | UI Bento Grid đủ 3 phân khu + 4 tab Preview; chạy E2E có AI, tắt app mở lại resume tới khi xuất OneDrive |
 | **Phase 6** | v2 | `epubpress-pdf` | 4 | Auto-extract `pdfium.dll`, phân luồng Digital/Scan, VLM OCR 220 DPI lưu SQLite theo trang, khâu đoạn sang `BookIR` |
 | **Phase 7** | v3 | `epubpress-manga`, `epubpress-lan` | 4 | Tối ưu Manga giảm 60–75% dung lượng (`758×1024`, 16-level grayscale); Axum server `:8787` phục vụ `/` và `/opds` |
 
@@ -384,6 +384,49 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
 - **Commit:** `feat(core): implement unit_checkpoints repository with crash-safe resume`
 
 **Phase 1 Gate:** `cargo test -p epubpress-core` xanh 100%, `clippy` 0 warning.
+
+### Task 1.8: Lớp chỉnh sửa người dùng `BookEdits` (Edit Overlay) & Lưu bền SQLite
+
+- **Phụ thuộc:** Task 1.1, 1.5
+- **Bối cảnh:** Người dùng sửa chữ và sửa mục lục ngay trong Live Preview (Task 5.3a–5.3c). Bản sửa **không** ghi đè `BookIR` gốc mà nằm ở một lớp phủ riêng, gắn với `file_hash` (SHA-256) của sách, để đổi quy tắc Re-cook / đổi Theme / mở lại app vẫn không mất công sửa.
+- **File tạo / sửa:**
+  - `crates/epubpress-core/src/edits.rs`
+  - `crates/epubpress-core/src/db/edits_repo.rs` (bảng `book_edits`, migration `v2`)
+  - `crates/epubpress-core/src/lib.rs`
+- **Interface bắt buộc:**
+  ```rust
+  /// Neo một block bằng "dấu vân tay" nội dung chứ KHÔNG dùng id đoạn,
+  /// vì Re-cook (khâu đoạn, dọn header) có thể đổi/gộp id.
+  pub struct BlockAnchor {
+      pub chapter_ordinal: usize,   // thứ tự chương tại thời điểm sửa
+      pub block_ordinal: usize,     // vị trí block trong chương
+      pub fingerprint: String,      // SHA-256 của plain text NFC gốc (đã chuẩn hóa khoảng trắng)
+  }
+  pub enum BlockEdit {
+      Replace { anchor: BlockAnchor, new_markup: String }, // markup nhẹ: *nghiêng*, **đậm**
+      Delete  { anchor: BlockAnchor },
+      InsertAfter { anchor: BlockAnchor, new_markup: String },
+  }
+  pub enum TocOp {
+      Rename { chapter_key: ChapterKey, title: String },
+      MergeWithPrevious { chapter_key: ChapterKey },
+      Delete { chapter_key: ChapterKey },              // gộp nội dung vào chương trước
+      Move { chapter_key: ChapterKey, to_index: usize },
+      SplitAt { anchor: BlockAnchor, new_title: String },
+  }
+  pub struct BookEdits { pub file_hash: String, pub toc_ops: Vec<TocOp>, pub block_edits: Vec<BlockEdit> }
+  pub struct EditHistory { /* undo/redo trong RAM, tối đa 200 bước */ }
+  ```
+- **Quy tắc thiết kế (quyết định đã chốt):**
+  - Áp bản sửa lên **bản đã Re-cook** (người dùng sửa đúng thứ họ đang nhìn thấy), không áp lên bản gốc trước Re-cook.
+  - Khi áp: tìm block theo `fingerprint` trong chương; không thấy thì thử `block_ordinal`; vẫn không khớp thì đưa vào danh sách **`orphaned`** để UI báo, tuyệt đối không im lặng bỏ đi.
+  - Markup nhẹ hai chiều: `<em>/<i>` ↔ `*...*`, `<strong>/<b>` ↔ `**...**`; `sup/sub` giữ nguyên thẻ; đoạn chưa sửa giữ nguyên `html_inline` gốc (không mất định dạng).
+  - Lưu bền vào SQLite (WAL) theo `file_hash`; ghi sau mỗi lần commit một bản sửa (debounce 500 ms).
+- **Các bước TDD:**
+  1. **RED:** Viết các test: `edits_roundtrip_markup_preserves_italic_bold`, `anchor_survives_reflow_by_fingerprint`, `orphaned_edit_is_reported_not_dropped`, `undo_redo_restores_exact_state`, `edits_persist_and_reload_by_file_hash`.
+  2. **GREEN:** Cài đặt model, `apply_edits(&mut BookIR, &BookEdits) -> ApplyReport { applied, orphaned }`, repo SQLite.
+  3. **VERIFY:** `cargo test -p epubpress-core edits`
+- **Commit:** `feat(core): add BookEdits overlay with fingerprint anchors, undo/redo and SQLite persistence`
 
 ---
 
@@ -786,6 +829,32 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
 
 **Phase 3 Gate:** Chạy thử Re-cook nhanh trên 1 file EPUB bẩn từ PDF và 1 file `.mobi` thật → pass `epubveri`, thời gian < 1 giây/cuốn, chép qua OneDrive mở đọc đẹp trên Boox Savi 6S.
 
+### Task 3.11: Áp `BookEdits` vào pipeline & Bộ nhớ đệm bản Re-cook (`RecookCache`)
+
+- **Phụ thuộc:** Task 1.8, 3.8, 3.10
+- **Bối cảnh:** Hiện mỗi lần xem trước app đọc lại sách và chạy Re-cook từ đầu, lúc xuất lại chạy thêm một lần. Reader/Editor cần chuyển chương tức thì và cần một `BookIR` "đã Re-cook" duy nhất làm nền để sửa.
+- **File tạo / sửa:**
+  - `crates/epubpress-epub/src/recook/cache.rs`
+  - `crates/epubpress-epub/src/pipeline.rs` (hàm gộp `prepare_book`)
+  - `crates/epubpress-epub/src/toc_builder.rs` (tôn trọng chương đã bị người dùng khóa)
+- **Interface bắt buộc:**
+  ```rust
+  pub struct RecookCache { /* key = (file_hash, hash(RecookRules)) -> Arc<BookIR> */ }
+  pub fn prepare_book(
+      path: &Path, rules: &RecookRules, edits: &BookEdits, cache: &mut RecookCache,
+  ) -> Result<PreparedBook, EpubError>; // ir đã Re-cook + áp sửa, kèm ApplyReport
+  ```
+- **Thứ tự pipeline cố định:** `ingest` → `run_recook_pipeline` → `apply_edits` (TocOp rồi BlockEdit) → `build_smart_toc_l1_l2` → `package_and_validate_epub`.
+- **Quy tắc:**
+  - Nếu `BookEdits.toc_ops` không rỗng thì Smart TOC Lớp 2 **không** tự tách/gộp lại chương (đánh dấu `Chapter.user_locked = true`), tránh phá cấu trúc người dùng đã chỉnh.
+  - Bộ nhớ đệm tối đa 3 cuốn (LRU); đổi quy tắc chỉ vô hiệu đúng khóa tương ứng, không xóa `BookEdits`.
+  - Block đã bị người dùng sửa được gắn cờ `user_edited`, các bước AI sau này (Task 4.6) **bỏ qua** những block này.
+- **Các bước TDD:**
+  1. **RED:** `prepare_book_applies_edits_after_recook`, `cache_hit_skips_recook`, `rules_change_invalidates_cache_but_keeps_edits`, `smart_toc_respects_user_locked_chapters`, `exported_epub_with_edits_passes_epubveri`.
+  2. **GREEN:** Cài đặt cache, `prepare_book`, cờ `user_locked` / `user_edited`.
+  3. **VERIFY:** `cargo test -p epubpress-epub pipeline`
+- **Commit:** `feat(epub): add RecookCache and prepare_book pipeline applying user edits before TOC/packaging`
+
 ---
 
 ## Phase 4: FastFlowLM Short-Context AI Engine, AI TOC (Lớp 3A/3B) & Levenshtein Guardrail (`epubpress-ai` — M1.5)
@@ -1005,8 +1074,50 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
   2. **Mục lục (TOC Editor):** Danh sách chương tách tự động (hiển thị nhãn `[AI đề xuất]` nếu có), cho phép sửa tên chương, gộp chương với chương trước, và nút bấm **AI đề xuất mục lục** (chọn Lớp 3A hoặc 3B).
   3. **Duyệt Ảnh (Image Gallery):** Lưới thumbnail các ảnh còn lại sau lọc rác, có checkbox để người dùng bỏ tick nhanh ảnh vỡ/cắt mảnh từ PDF cũ.
   4. **Duyệt cờ vàng (Diff):** Danh sách các đoạn `NeedsReview` hiển thị song song Bản gốc vs Bản AI sửa + `% diff`, kèm 2 nút `Giữ bản gốc` / `Dùng bản AI`.
+- **Mở rộng:** tab Xem trang và tab Mục lục được nâng cấp bởi Task 5.3a (đọc theo chương), 5.3b (sửa chữ trực tiếp), 5.3c (TOC Editor đầy đủ). Task 5.3 chỉ giữ khung 4 tab.
 - **Kiểm chứng:** `cargo test -p app preview_bridge` (test logic sửa/gộp TOC và áp dụng quyết định Diff) + kiểm tra UI đủ 4 tab chuyển mượt.
 - **Commit:** `feat(ui): build 4-tab Live Preview Panel (3:4 reader, TOC Editor, Image Gallery, Yellow Diff)`
+
+### Task 5.3a: Chapter Reader — Xem trước theo mục lục (chưa sửa)
+
+- **Phụ thuộc:** Task 3.11, 5.3
+- **File tạo / sửa:**
+  - `app/ui/chapter_reader.slint`
+  - `app/ui/preview_panel.slint`, `app/src/preview_bridge.rs`
+- **Yêu cầu:**
+  - Tab "Xem trước" có **thanh chọn chương** (dropdown + nút Chương trước / sau) và bấm một mục trong tab Mục lục thì nhảy tới đúng chương đó.
+  - Hiển thị **toàn bộ chương** theo trang giấy 758:1024 (cuộn được), công tắc `Sau Re-cook / Gốc` giữ nguyên.
+  - Chương dài phải được **ảo hóa** (chỉ dựng các block đang nhìn thấy, tối thiểu theo lô 50 block) để chương nghìn đoạn vẫn mượt.
+  - Hỗ trợ block `Heading`, `Paragraph`, `Blockquote`, `Verse`, `List`, `Figure` (ảnh hiện khung giữ chỗ).
+- **Kiểm chứng:** test e2e (Slint testing backend) chọn chương thứ 3 trong Mục lục → trang đọc hiện đúng tiêu đề chương 3; chuyển chương < 100 ms với bản đã cache.
+- **Commit:** `feat(ui): add chapter-by-chapter reader driven by TOC with virtualized rendering`
+
+### Task 5.3b: Inline Text Editor — Sửa chữ trực tiếp từng đoạn
+
+- **Phụ thuộc:** Task 5.3a, 1.8
+- **File tạo / sửa:**
+  - `app/ui/editable_block.slint` (ô nhập nhiều dòng **tự vẽ** bằng `TextInput`, không dùng `std-widgets` để tránh lỗi màu theo chế độ tối/sáng của Windows)
+  - `app/src/preview_bridge.rs`, `app/src/edit_controller.rs`
+- **Yêu cầu:**
+  - Nút **Sửa** bật chế độ chỉnh sửa; bấm vào một đoạn hoặc tiêu đề để sửa tại chỗ. `Ctrl+Enter` lưu, `Esc` hủy. `Ctrl+Z` / `Ctrl+Y` hoàn tác / làm lại (`EditHistory`).
+  - Menu mỗi đoạn: **Xóa đoạn**, **Chèn đoạn mới phía dưới**, **Tách chương tại đây**.
+  - Đoạn đã sửa có chấm nhận diện; nút **Hoàn tác về bản gốc** theo từng đoạn và cho cả sách.
+  - Hộp **"Bản sửa không tìm thấy vị trí"** (danh sách `orphaned`) khi đổi quy tắc làm mất neo, cho phép người dùng áp lại thủ công hoặc bỏ.
+  - Định dạng in nghiêng / đậm giữ qua markup nhẹ `*...*`, `**...**`.
+- **Kiểm chứng:** e2e: sửa 1 đoạn → xuất EPUB chứa đúng chữ mới và pass `epubveri`; đổi quy tắc Re-cook → bản sửa vẫn còn; tắt mở lại app → bản sửa vẫn còn.
+- **Commit:** `feat(ui): add inline paragraph editor with undo/redo, delete/insert and orphaned-edit recovery`
+
+### Task 5.3c: TOC Editor đầy đủ — Đổi tên, Gộp, Xóa, Di chuyển, Tách chương
+
+- **Phụ thuộc:** Task 5.3b
+- **File tạo / sửa:**
+  - `app/ui/preview_panel.slint` (tab Mục lục), `app/src/preview_bridge.rs`
+- **Yêu cầu:**
+  - Mỗi dòng mục lục có: sửa tên tại chỗ, **Gộp với chương trước**, **Xóa** (nội dung nhập vào chương trước), **Lên / Xuống**, **Tách** (từ Reader: chọn đoạn → "Tách chương tại đây").
+  - Cạnh nhãn `[AI đề xuất]` (Task 4.5) vẫn hiện; khi người dùng sửa mục do AI đề xuất thì nhãn đổi thành `Đã sửa` và AI không ghi đè lại.
+  - Mọi thao tác đi qua `TocOp` và `EditHistory` (hoàn tác được).
+- **Kiểm chứng:** e2e: đổi tên + gộp + tách chương → `nav.xhtml` và `toc.ncx` khớp mục lục mới, không file chương nào > 150 KB.
+- **Commit:** `feat(ui): complete TOC editor (rename, merge, delete, move, split) on top of TocOp history`
 
 ### Task 5.4: Phân khu 3 — Presets & Output Panel (`app/ui/presets_panel.slint`, Phải 28%)
 
@@ -1026,13 +1137,14 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
 
 ### Task 5.5: Kiểm thử End-to-End v1 MVP & Release Build Audit
 
-- **Phụ thuộc:** Task 5.3, 5.4
+- **Phụ thuộc:** Task 5.3c, 5.4
 - **File tạo / sửa:**
   - `app/tests/v1_smoke.rs`
 - **Kịch bản nghiệm thu bắt buộc:**
   1. Chạy `cargo test --workspace` và `cargo clippy --workspace --all-targets -- -D warnings` → 100% xanh.
   2. Chạy `cargo build --release -p app` → kiểm tra dung lượng `.exe` gọn và RAM rảnh `< 50 MB`.
-  3. Test tay E2E trên máy thật: nạp 1 EPUB bẩn từ PDF + bật **Re-cook + AI** với FastFlowLM đang chạy → đợi chạy được 30% thì tắt ngang app → mở lại app → bấm **Tiếp tục** → xác nhận chạy tiếp từ đúng cụm dừng, duyệt 1 cờ vàng, xuất file `.epub` thẳng vào thư mục OneDrive, mở đọc trên **Boox Savi 6S**.
+  3. Test tay: mở 1 sách, vào chương 5 trong Mục lục, sửa 1 đoạn + đổi tên 1 chương + gộp 2 chương, đổi Theme, tắt mở lại app → bản sửa còn nguyên → xuất EPUB pass `epubveri` và đúng nội dung đã sửa.
+  4. Test tay E2E trên máy thật: nạp 1 EPUB bẩn từ PDF + bật **Re-cook + AI** với FastFlowLM đang chạy → đợi chạy được 30% thì tắt ngang app → mở lại app → bấm **Tiếp tục** → xác nhận chạy tiếp từ đúng cụm dừng, duyệt 1 cờ vàng, xuất file `.epub` thẳng vào thư mục OneDrive, mở đọc trên **Boox Savi 6S**.
 - **Commit:** `chore(release): verify v1 MVP end-to-end pipeline and release build`
 
 **Phase 5 Gate (Chốt phát hành v1 MVP):** Ứng dụng chạy ổn định end-to-end, resume không mất tiến độ, xuất EPUB chuẩn `epubveri` vào OneDrive.
