@@ -79,10 +79,10 @@ pub fn parse_fb2_xml(xml: &str) -> BookIR {
                 }
                 _ => {}
             },
-            Ok(Event::Text(t)) => {
-                if in_book_title || in_title || in_p || in_v || binary_meta.is_some() {
-                    text_buf.push_str(&t.unescape().unwrap_or_default());
-                }
+            Ok(Event::Text(t))
+                if in_book_title || in_title || in_p || in_v || binary_meta.is_some() =>
+            {
+                text_buf.push_str(&t.unescape().unwrap_or_default());
             }
             Ok(Event::End(e)) => match e.name().as_ref() {
                 b"book-title" => {
@@ -124,12 +124,10 @@ pub fn parse_fb2_xml(xml: &str) -> BookIR {
                         poem_lines.push(s);
                     }
                 }
-                b"poem" => {
-                    if !poem_lines.is_empty() {
-                        cur_blocks.push(Block::Verse {
-                            lines: std::mem::take(&mut poem_lines),
-                        });
-                    }
+                b"poem" if !poem_lines.is_empty() => {
+                    cur_blocks.push(Block::Verse {
+                        lines: std::mem::take(&mut poem_lines),
+                    });
                 }
                 b"cite" | b"epigraph" => {
                     in_cite = false;
@@ -139,19 +137,17 @@ pub fn parse_fb2_xml(xml: &str) -> BookIR {
                         });
                     }
                 }
-                b"section" => {
-                    if !cur_blocks.is_empty() {
-                        let idx = chapters.len() + 1;
-                        chapters.push(Chapter {
-                            id: format!("ch_{idx:02}"),
-                            title: if cur_title.is_empty() {
-                                format!("Chương {idx}")
-                            } else {
-                                std::mem::take(&mut cur_title)
-                            },
-                            blocks: std::mem::take(&mut cur_blocks),
-                        });
-                    }
+                b"section" if !cur_blocks.is_empty() => {
+                    let idx = chapters.len() + 1;
+                    chapters.push(Chapter {
+                        id: format!("ch_{idx:02}"),
+                        title: if cur_title.is_empty() {
+                            format!("Chương {idx}")
+                        } else {
+                            std::mem::take(&mut cur_title)
+                        },
+                        blocks: std::mem::take(&mut cur_blocks),
+                    });
                 }
                 b"binary" => {
                     if let Some((id, ct)) = binary_meta.take() {
@@ -206,8 +202,14 @@ mod tests {
         let ir = parse_fb2_xml(fb2);
         assert_eq!(ir.metadata.title, "Thơ FB2");
         assert_eq!(ir.chapters.len(), 1);
-        assert!(ir.chapters[0].blocks.iter().any(|b| matches!(b, Block::Verse { .. })));
-        assert!(ir.chapters[0].blocks.iter().any(|b| matches!(b, Block::Blockquote { .. })));
+        assert!(ir.chapters[0]
+            .blocks
+            .iter()
+            .any(|b| matches!(b, Block::Verse { .. })));
+        assert!(ir.chapters[0]
+            .blocks
+            .iter()
+            .any(|b| matches!(b, Block::Blockquote { .. })));
         assert_eq!(ir.assets.len(), 1);
     }
 }

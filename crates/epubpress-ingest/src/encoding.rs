@@ -26,13 +26,31 @@ pub fn decode_text_bytes(bytes: &[u8]) -> Result<String, IngestError> {
 
 /// Phát hiện dấu hiệu bảng mã tiếng Việt cũ TCVN3 hoặc VNI-Windows.
 pub fn detect_legacy_vietnamese_encoding(sample: &str) -> Option<&'static str> {
-    let tcvn3_markers = ["Céng hoµ", "x· héi", "ViÖt Nam", "Ch­¬ng", "®­îc", "kh«ng", "ng­êi"];
-    let tcvn3_hits = tcvn3_markers.iter().filter(|m| sample.contains(**m)).count();
+    let tcvn3_markers = [
+        "Céng hoµ",
+        "x· héi",
+        "ViÖt Nam",
+        "Ch\u{AD}¬ng",
+        "®\u{AD}îc",
+        "kh«ng",
+        "ng\u{AD}êi",
+    ];
+    let tcvn3_hits = tcvn3_markers
+        .iter()
+        .filter(|m| sample.contains(**m))
+        .count();
     if tcvn3_hits >= 2 {
         return Some("TCVN3");
     }
 
-    let vni_markers = ["Coäng hoøa", "Vieät Nam", "Chöông", "ñöôïc", "khoâng", "ngöôøi"];
+    let vni_markers = [
+        "Coäng hoøa",
+        "Vieät Nam",
+        "Chöông",
+        "ñöôïc",
+        "khoâng",
+        "ngöôøi",
+    ];
     let vni_hits = vni_markers.iter().filter(|m| sample.contains(**m)).count();
     if vni_hits >= 2 {
         return Some("VNI");

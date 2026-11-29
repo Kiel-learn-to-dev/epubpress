@@ -97,7 +97,8 @@ impl CheckpointDb {
     }
 
     pub fn get_job(&self, file_hash: &str) -> Result<Option<JobRecord>, CoreError> {
-        let mut stmt = self.lock_conn().prepare(
+        let conn = self.lock_conn();
+        let mut stmt = conn.prepare(
             r#"
             SELECT file_hash, file_path, file_name, source_format, pipeline_mode,
                    status, total_units, done_units, flagged_units, preset_json,
@@ -105,13 +106,15 @@ impl CheckpointDb {
             FROM jobs WHERE file_hash = ?1
             "#,
         )?;
-        stmt.query_row(params![file_hash], Self::map_job_row)
-            .optional()
-            .map_err(CoreError::from)
+        let job = stmt
+            .query_row(params![file_hash], Self::map_job_row)
+            .optional()?;
+        Ok(job)
     }
 
     pub fn list_jobs(&self) -> Result<Vec<JobRecord>, CoreError> {
-        let mut stmt = self.lock_conn().prepare(
+        let conn = self.lock_conn();
+        let mut stmt = conn.prepare(
             r#"
             SELECT file_hash, file_path, file_name, source_format, pipeline_mode,
                    status, total_units, done_units, flagged_units, preset_json,
@@ -156,7 +159,7 @@ impl CheckpointDb {
     }
 
     pub fn delete_job(&self, file_hash: &str) -> Result<(), CoreError> {
-        self.conn
+        self.lock_conn()
             .execute("DELETE FROM jobs WHERE file_hash = ?1", params![file_hash])?;
         Ok(())
     }
@@ -164,11 +167,7 @@ impl CheckpointDb {
     fn map_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<JobRecord> {
         let status_raw: String = row.get(5)?;
         let status = JobStatus::parse(&status_raw).map_err(|e| {
-            rusqlite::Error::FromSqlConversionFailure(
-                5,
-                rusqlite::types::Type::Text,
-                Box::new(e),
-            )
+            rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(e))
         })?;
         Ok(JobRecord {
             file_hash: row.get(0)?,
@@ -213,7 +212,8 @@ mod tests {
             updated_at: 1000,
         };
         db.upsert_job(&job).expect("upsert");
-        db.update_job_status("hash_001", JobStatus::Running, None).expect("status");
+        db.update_job_status("hash_001", JobStatus::Running, None)
+            .expect("status");
         db.update_job_progress("hash_001", 5, 1).expect("progress");
         let loaded = db.get_job("hash_001").expect("get").expect("some");
         assert_eq!(loaded.done_units, 5);

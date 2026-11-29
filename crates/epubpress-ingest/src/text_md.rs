@@ -187,10 +187,8 @@ pub fn parse_markdown_to_ir(title: &str, md: &str) -> BookIR {
                 table_headers = std::mem::take(&mut current_row);
             }
             Event::Start(Tag::TableRow) => current_row.clear(),
-            Event::End(TagEnd::TableRow) => {
-                if !current_row.is_empty() {
-                    table_rows.push(std::mem::take(&mut current_row));
-                }
+            Event::End(TagEnd::TableRow) if !current_row.is_empty() => {
+                table_rows.push(std::mem::take(&mut current_row));
             }
             Event::Start(Tag::TableCell) => buf.clear(),
             Event::End(TagEnd::TableCell) => {
@@ -207,10 +205,14 @@ pub fn parse_markdown_to_ir(title: &str, md: &str) -> BookIR {
                 buf.push_str("</code>");
             }
             Event::Rule => blocks.push(Block::SceneBreak),
-            Event::Text(t) => {
-                if in_heading.is_some() || in_paragraph || in_list.is_some() || in_table || in_table_head {
-                    buf.push_str(&escape_xml(&t));
-                }
+            Event::Text(t)
+                if in_heading.is_some()
+                    || in_paragraph
+                    || in_list.is_some()
+                    || in_table
+                    || in_table_head =>
+            {
+                buf.push_str(&escape_xml(&t));
             }
             Event::SoftBreak | Event::HardBreak => buf.push(' '),
             _ => {}
@@ -232,7 +234,6 @@ pub fn parse_markdown_to_ir(title: &str, md: &str) -> BookIR {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,29 +248,15 @@ mod tests {
     fn read_markdown_preserves_headings_emphasis_lists_tables() {
         let md = "# Chương 1\n\nXin **chào** *bạn*.\n\n- Mục 1\n- Mục 2\n\n| A | B |\n|---|---|\n| 1 | 2 |\n";
         let ir = parse_markdown_to_ir("Notes", md);
-        assert!(matches!(ir.chapters[0].blocks[0], Block::Heading { level: 1, .. }));
+        assert!(matches!(
+            ir.chapters[0].blocks[0],
+            Block::Heading { level: 1, .. }
+        ));
         assert!(matches!(ir.chapters[0].blocks[1], Block::Paragraph { .. }));
-        assert!(matches!(ir.chapters[0].blocks[2], Block::List { ordered: false, .. }));
-        assert!(matches!(ir.chapters[0].blocks[3], Block::Table { .. }));
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn read_plain_txt_splits_paragraphs() {
-        let ir = parse_plain_text_to_ir("Test", "Đoạn 1.\n\nĐoạn 2.\n\nĐoạn 3.");
-        assert_eq!(ir.chapters[0].blocks.len(), 3);
-    }
-
-    #[test]
-    fn read_markdown_preserves_headings_emphasis_lists_tables() {
-        let md = "# Chương 1\n\nXin **chào** *bạn*.\n\n- Mục 1\n- Mục 2\n\n| A | B |\n|---|---|\n| 1 | 2 |\n";
-        let ir = parse_markdown_to_ir("Notes", md);
-        assert!(matches!(ir.chapters[0].blocks[0], Block::Heading { level: 1, .. }));
-        assert!(matches!(ir.chapters[0].blocks[1], Block::Paragraph { .. }));
-        assert!(matches!(ir.chapters[0].blocks[2], Block::List { ordered: false, .. }));
+        assert!(matches!(
+            ir.chapters[0].blocks[2],
+            Block::List { ordered: false, .. }
+        ));
         assert!(matches!(ir.chapters[0].blocks[3], Block::Table { .. }));
     }
 }

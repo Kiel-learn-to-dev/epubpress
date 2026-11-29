@@ -1,15 +1,22 @@
 use std::collections::HashMap;
-use std::sync::LazyLock;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
+use std::sync::LazyLock;
 
-use epubpress_core::{compute_bytes_sha256, strip_html_tags, Block, BookIR, BookMetadata, Chapter, ImageAsset};
+use epubpress_core::{
+    compute_bytes_sha256, strip_html_tags, Block, BookIR, BookMetadata, Chapter, ImageAsset,
+};
 
-static OPF_PATH_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"full-path\s*=\s*["']([^"']+)["']"#).expect("valid OPF_PATH_RE"));
-static BODY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<body[^>]*>(.*)</body>").expect("valid BODY_RE"));
-static BLOCK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<(h[1-6]|p|blockquote|img)\b([^>]*)>(.*?)</(?:h[1-6]|p|blockquote)>|<img\b([^>]*)/?>").expect("valid BLOCK_RE"));
-static SRC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)src\s*=\s*["']([^"']+)["']"#).expect("valid SRC_RE"));
+static OPF_PATH_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"full-path\s*=\s*["']([^"']+)["']"#).expect("valid OPF_PATH_RE"));
+static BODY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?is)<body[^>]*>(.*)</body>").expect("valid BODY_RE"));
+static BLOCK_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?is)<(h[1-6]|p|blockquote|img)\b([^>]*)>(.*?)</(?:h[1-6]|p|blockquote)>|<img\b([^>]*)/?>").expect("valid BLOCK_RE")
+});
+static SRC_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?i)src\s*=\s*["']([^"']+)["']"#).expect("valid SRC_RE"));
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use regex::Regex;
@@ -29,7 +36,8 @@ impl FormatReader for EpubReader {
         if let Ok(mut enc_file) = archive.by_name("META-INF/encryption.xml") {
             let mut xml = String::new();
             enc_file.read_to_string(&mut xml)?;
-            if xml.contains("EncryptedData") && !xml.contains("http://www.idpf.org/2008/embedding") {
+            if xml.contains("EncryptedData") && !xml.contains("http://www.idpf.org/2008/embedding")
+            {
                 return Err(IngestError::DrmProtected);
             }
         }
@@ -139,7 +147,11 @@ fn join_zip_path(base: &str, rel: &str) -> String {
     if base.is_empty() {
         rel.trim_start_matches('/').to_string()
     } else {
-        format!("{}/{}", base.trim_end_matches('/'), rel.trim_start_matches('/'))
+        format!(
+            "{}/{}",
+            base.trim_end_matches('/'),
+            rel.trim_start_matches('/')
+        )
     }
 }
 
@@ -260,7 +272,10 @@ pub fn extract_blocks_from_xhtml(
             continue;
         }
 
-        let tag = cap.get(1).map(|m| m.as_str().to_lowercase()).unwrap_or_default();
+        let tag = cap
+            .get(1)
+            .map(|m| m.as_str().to_lowercase())
+            .unwrap_or_default();
         let inner = cap.get(3).map(|m| m.as_str()).unwrap_or("");
         let plain = strip_html_tags(inner).trim().to_string();
         if plain.is_empty() {
@@ -308,8 +323,10 @@ mod tests {
         let tmp = NamedTempFile::new().unwrap();
         {
             let mut z = ZipWriter::new(tmp.reopen().unwrap());
-            z.start_file("META-INF/encryption.xml", SimpleFileOptions::default()).unwrap();
-            z.write_all(b"<encryption><EncryptedData/></encryption>").unwrap();
+            z.start_file("META-INF/encryption.xml", SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(b"<encryption><EncryptedData/></encryption>")
+                .unwrap();
             z.finish().unwrap();
         }
         let err = EpubReader.read_from_path(tmp.path()).unwrap_err();
@@ -325,9 +342,9 @@ mod tests {
             z.start_file("META-INF/container.xml", opts).unwrap();
             z.write_all(br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#).unwrap();
             z.start_file("OEBPS/content.opf", opts).unwrap();
-            z.write_all(br#"<package><metadata><dc:title>Sách EPUB</dc:title><dc:creator>Tác giả</dc:creator></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>"#).unwrap();
+            z.write_all(r#"<package><metadata><dc:title>Sách EPUB</dc:title><dc:creator>Tác giả</dc:creator></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>"#.as_bytes()).unwrap();
             z.start_file("OEBPS/ch1.xhtml", opts).unwrap();
-            z.write_all(br#"<html><body><h1>Chương 1</h1><p class="calibre3">Nội dung mẫu.</p></body></html>"#).unwrap();
+            z.write_all(r#"<html><body><h1>Chương 1</h1><p class="calibre3">Nội dung mẫu.</p></body></html>"#.as_bytes()).unwrap();
             z.finish().unwrap();
         }
         let ir = EpubReader.read_from_path(tmp.path()).unwrap();

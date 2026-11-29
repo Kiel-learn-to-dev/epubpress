@@ -79,7 +79,8 @@ impl CheckpointDb {
         sources: &[(u32, String)],
     ) -> Result<(), CoreError> {
         let now = Self::now_unix_secs();
-        let tx = self.lock_conn().unchecked_transaction()?;
+        let conn = self.lock_conn();
+        let tx = conn.unchecked_transaction()?;
         {
             let mut stmt = tx.prepare(
                 r#"
@@ -171,7 +172,8 @@ impl CheckpointDb {
         sql: &str,
         file_hash: &str,
     ) -> Result<Vec<UnitCheckpoint>, CoreError> {
-        let mut stmt = self.lock_conn().prepare(sql)?;
+        let conn = self.lock_conn();
+        let mut stmt = conn.prepare(sql)?;
         let rows = stmt.query_map(params![file_hash], Self::map_unit_row)?;
         let mut out = Vec::new();
         for row in rows {
@@ -238,12 +240,22 @@ mod tests {
                 updated_at: 100,
             })
             .expect("insert job");
-            let sources: Vec<(u32, String)> =
-                (0..5).map(|i| (i, format!("Cụm {i}"))).collect();
-            db.init_units("book_sha", UnitType::EpubChunk, &sources).expect("init");
-            db.save_unit_result("book_sha", 0, UnitStatus::Done, "Out 0", 0.02, &[]).expect("0");
-            db.save_unit_result("book_sha", 1, UnitStatus::Done, "Out 1", 0.01, &[]).expect("1");
-            db.save_unit_result("book_sha", 2, UnitStatus::Flagged, "Out 2", 0.22, &["p_3".into()]).expect("2");
+            let sources: Vec<(u32, String)> = (0..5).map(|i| (i, format!("Cụm {i}"))).collect();
+            db.init_units("book_sha", UnitType::EpubChunk, &sources)
+                .expect("init");
+            db.save_unit_result("book_sha", 0, UnitStatus::Done, "Out 0", 0.02, &[])
+                .expect("0");
+            db.save_unit_result("book_sha", 1, UnitStatus::Done, "Out 1", 0.01, &[])
+                .expect("1");
+            db.save_unit_result(
+                "book_sha",
+                2,
+                UnitStatus::Flagged,
+                "Out 2",
+                0.22,
+                &["p_3".into()],
+            )
+            .expect("2");
         }
         let reopened = CheckpointDb::open(&db_path).expect("reopen");
         let pending: Vec<u32> = reopened
@@ -253,6 +265,12 @@ mod tests {
             .map(|u| u.unit_index)
             .collect();
         assert_eq!(pending, vec![3, 4]);
-        assert_eq!(reopened.get_flagged_units("book_sha").expect("flagged").len(), 1);
+        assert_eq!(
+            reopened
+                .get_flagged_units("book_sha")
+                .expect("flagged")
+                .len(),
+            1
+        );
     }
 }
