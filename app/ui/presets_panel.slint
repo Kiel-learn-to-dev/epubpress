@@ -1,0 +1,98 @@
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export component PresetsPanel inherits Rectangle {
+    in-out property <int> selected-mode: 0;
+    in-out property <int> selected-theme: 0;
+    in-out property <bool> rule-strip-css: true;
+    in-out property <bool> rule-headers: true;
+    in-out property <bool> rule-reflow: true;
+    in-out property <bool> rule-junk-images: true;
+    in-out property <bool> rule-drop-cap: false;
+    in-out property <bool> rule-grayscale: true;
+    in-out property <string> protected-terms-text: "Boox Savi 6S, FastFlowLM";
+    in property <[string]> flm-models: ["gemma3:4b"];
+    in-out property <string> selected-flm-model: "gemma3:4b";
+    in property <string> font-gate-status: "Mặc định Theme (Static TTF 146/146 dấu)";
+    in property <bool> font-gate-error: false;
+    in property <string> onedrive-dir: "Chưa chọn thư mục OneDrive";
+    in-out property <bool> lan-server-enabled: false;
+    in property <string> lan-server-url: "http://localhost:8787/opds";
+
+    callback pick-windows-font();
+    callback pick-onedrive-dir();
+    callback refresh-flm-models();
+    callback toggle-lan-server(bool);
+
+    background: Theme.bg-panel;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.border-subtle;
+
+    ScrollView {
+        VerticalLayout {
+            padding: Theme.space-md;
+            spacing: 8px;
+
+            Text { text: "3. Cấu hình & Xuất sách"; font-size: 15px; font-weight: 700; color: Theme.text-primary; }
+
+            Text { text: "Chế độ xử lý:"; font-size: 12px; color: Theme.text-muted; }
+            ComboBox {
+                model: ["Re-cook nhanh (không AI)", "Re-cook + AI (FLM)", "PDF OCR (NPU v2)", "Manga 758×1024 (v3)"];
+                current-index <=> root.selected-mode;
+            }
+
+            Text { text: "Theme trình bày (3 chuẩn xuất bản):"; font-size: 12px; color: Theme.text-muted; }
+            ComboBox {
+                model: ["1. Sách Cổ Điển (Vintage)", "2. Editorial NYT", "3. Nghiên Cứu / Học Thuật"];
+                current-index <=> root.selected-theme;
+            }
+
+            Button { text: "Nạp font Windows (Kiểm tra 146 dấu)"; clicked => { root.pick-windows-font(); } }
+            Text {
+                text: root.font-gate-status;
+                font-size: 11px;
+                color: root.font-gate-error ? Theme.danger-fg : Theme.text-muted;
+                wrap: word-wrap;
+            }
+
+            Text { text: "Quy tắc Re-cook EPUB bẩn:"; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+            CheckBox { text: "Lột vỏ CSS/calibre* cũ"; checked <=> root.rule-strip-css; }
+            CheckBox { text: "Dọn Header/Footer/Số trang lặp"; checked <=> root.rule-headers; }
+            CheckBox { text: "Khâu đoạn văn ngắt dòng cứng"; checked <=> root.rule-reflow; }
+            CheckBox { text: "Lọc ảnh trắng / icon / watermark"; checked <=> root.rule-junk-images; }
+            CheckBox { text: "Drop Cap đầu chương (Vintage)"; checked <=> root.rule-drop-cap; }
+            CheckBox { text: "Ảnh Grayscale JPEG 82%"; checked <=> root.rule-grayscale; }
+
+            Text { text: "Protected Terms (cách nhau dấu phẩy):"; font-size: 12px; color: Theme.text-muted; }
+            LineEdit { text <=> root.protected-terms-text; }
+
+            Text { text: "Model FastFlowLM (NPU XDNA 2):"; font-size: 12px; color: Theme.text-muted; }
+            HorizontalLayout {
+                spacing: 6px;
+                ComboBox {
+                    horizontal-stretch: 1;
+                    model: root.flm-models;
+                    current-value <=> root.selected-flm-model;
+                }
+                Button { text: "↻"; clicked => { root.refresh-flm-models(); } }
+            }
+
+            Button { text: "Chọn thư mục OneDrive xuất sách"; clicked => { root.pick-onedrive-dir(); } }
+            Text { text: root.onedrive-dir; font-size: 11px; color: Theme.text-muted; wrap: word-wrap; }
+
+            CheckBox {
+                text: "Bật LAN / OPDS Server (:8787)";
+                checked <=> root.lan-server-enabled;
+                toggled => { root.toggle-lan-server(self.checked); }
+            }
+            if root.lan-server-enabled: Text {
+                text: "OPDS: " + root.lan-server-url;
+                font-size: 11px;
+                font-weight: 700;
+                color: Theme.accent;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

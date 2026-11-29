@@ -1,0 +1,97 @@
+import { Theme } from "theme.slint";
+import { QueueItem, QueuePanel } from "queue_panel.slint";
+import { DiffRow, ImageRow, PreviewPanel, TocRow } from "preview_panel.slint";
+import { PresetsPanel } from "presets_panel.slint";
+
+export { QueueItem, TocRow, ImageRow, DiffRow }
+
+export component MainWindow inherits Window {
+    title: "EpubPress — Chuẩn hóa sách cho Boox Savi 6S";
+    preferred-width: 1200px;
+    preferred-height: 760px;
+    min-width: 1024px;
+    min-height: 680px;
+    background: Theme.bg-canvas;
+
+    in property <[QueueItem]> queue-items;
+    in-out property <int> selected-queue-index: -1;
+    in property <string> preview-title: "Chưa chọn sách";
+    in property <string> preview-body: "Thêm sách ở cột trái để xem trước bố cục 3:4 dọc (758×1024 — Boox Savi 6S).";
+    in property <[TocRow]> toc-rows;
+    in property <[ImageRow]> image-rows;
+    in property <[DiffRow]> diff-rows;
+    in property <[string]> flm-models: ["gemma3:4b"];
+    in property <string> font-gate-status: "Mặc định Theme (Static TTF 146/146 dấu)";
+    in property <bool> font-gate-error: false;
+    in property <string> onedrive-dir: "Chưa chọn thư mục OneDrive";
+    in property <string> lan-server-url: "http://localhost:8787/opds";
+
+    in-out property <int> selected-mode: 0;
+    in-out property <int> selected-theme: 0;
+    in-out property <string> selected-flm-model: "gemma3:4b";
+    in-out property <bool> rule-strip-css: true;
+    in-out property <bool> rule-headers: true;
+    in-out property <bool> rule-reflow: true;
+    in-out property <bool> rule-junk-images: true;
+    in-out property <bool> rule-drop-cap: false;
+    in-out property <bool> rule-grayscale: true;
+    in-out property <string> protected-terms-text: "Boox Savi 6S, FastFlowLM";
+
+    callback add-files-clicked();
+    callback run-clicked();
+    callback pause-clicked();
+    callback resume-clicked();
+    callback select-item(int);
+    callback pick-windows-font();
+    callback pick-onedrive-dir();
+    callback refresh-flm-models();
+    callback toggle-lan-server(bool);
+
+    HorizontalLayout {
+        padding: Theme.space-md;
+        spacing: Theme.space-md;
+
+        QueuePanel {
+            horizontal-stretch: 28;
+            items: root.queue-items;
+            selected-index <=> root.selected-queue-index;
+            add-files-clicked => { root.add-files-clicked(); }
+            run-clicked => { root.run-clicked(); }
+            pause-clicked => { root.pause-clicked(); }
+            resume-clicked => { root.resume-clicked(); }
+            select-item(idx) => { root.select-item(idx); }
+        }
+
+        PreviewPanel {
+            horizontal-stretch: 44;
+            preview-title: root.preview-title;
+            preview-body: root.preview-body;
+            toc-rows: root.toc-rows;
+            image-rows: root.image-rows;
+            diff-rows: root.diff-rows;
+        }
+
+        PresetsPanel {
+            horizontal-stretch: 28;
+            selected-mode <=> root.selected-mode;
+            selected-theme <=> root.selected-theme;
+            flm-models: root.flm-models;
+            selected-flm-model <=> root.selected-flm-model;
+            rule-strip-css <=> root.rule-strip-css;
+            rule-headers <=> root.rule-headers;
+            rule-reflow <=> root.rule-reflow;
+            rule-junk-images <=> root.rule-junk-images;
+            rule-drop-cap <=> root.rule-drop-cap;
+            rule-grayscale <=> root.rule-grayscale;
+            protected-terms-text <=> root.protected-terms-text;
+            font-gate-status: root.font-gate-status;
+            font-gate-error: root.font-gate-error;
+            onedrive-dir: root.onedrive-dir;
+            lan-server-url: root.lan-server-url;
+            pick-windows-font => { root.pick-windows-font(); }
+            pick-onedrive-dir => { root.pick-onedrive-dir(); }
+            refresh-flm-models => { root.refresh-flm-models(); }
+            toggle-lan-server(on) => { root.toggle-lan-server(on); }
+        }
+    }
+}

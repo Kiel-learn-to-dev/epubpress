@@ -1,0 +1,107 @@
+import { Button, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct QueueItem {
+    id: string,
+    file_name: string,
+    format_badge: string,
+    status_label: string,
+    progress_percent: int,
+    flagged_count: int,
+}
+
+export component QueuePanel inherits Rectangle {
+    in property <[QueueItem]> items;
+    in-out property <int> selected-index: -1;
+    callback add-files-clicked();
+    callback run-clicked();
+    callback pause-clicked();
+    callback resume-clicked();
+    callback select-item(int);
+    callback remove-item(int);
+
+    background: Theme.bg-panel;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.border-subtle;
+
+    VerticalLayout {
+        padding: Theme.space-md;
+        spacing: Theme.space-sm;
+
+        Text {
+            text: "1. Hàng đợi xử lý";
+            font-size: 15px;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+
+        Button {
+            text: "+ Thêm sách (EPUB, MOBI, DOCX, FB2, MD...)";
+            clicked => { root.add-files-clicked(); }
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            Button { text: "Chạy"; clicked => { root.run-clicked(); } }
+            Button { text: "Tạm dừng"; clicked => { root.pause-clicked(); } }
+            Button { text: "Tiếp tục"; clicked => { root.resume-clicked(); } }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 6px;
+                for item[idx] in root.items: Rectangle {
+                    background: idx == root.selected-index ? Theme.bg-subtle : Theme.bg-panel;
+                    border-width: 1px;
+                    border-color: Theme.border-subtle;
+                    border-radius: 6px;
+                    height: 68px;
+
+                    TouchArea {
+                        clicked => { root.select-item(idx); }
+                    }
+
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 4px;
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: "[" + item.format_badge + "]";
+                                font-size: 11px;
+                                font-weight: 700;
+                                color: Theme.accent;
+                            }
+                            Text {
+                                text: item.file_name;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: item.status_label + " · " + item.progress_percent + "%";
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                            }
+                            if item.flagged_count > 0: Text {
+                                text: "⚑ " + item.flagged_count + " cờ vàng";
+                                font-size: 11px;
+                                font-weight: 700;
+                                color: Theme.warning-fg;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,13 @@
+[package]
+name = "epubpress-pdf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+epubpress-ai = { path = "../epubpress-ai" }
+epubpress-core = { path = "../epubpress-core" }
+epubpress-ingest = { path = "../epubpress-ingest" }
+thiserror.workspace = true
+tokio.workspace = true

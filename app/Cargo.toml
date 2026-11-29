@@ -1,0 +1,23 @@
+[package]
+name = "epubpress"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+epubpress-ai = { path = "../crates/epubpress-ai" }
+epubpress-core = { path = "../crates/epubpress-core" }
+epubpress-epub = { path = "../crates/epubpress-epub" }
+epubpress-ingest = { path = "../crates/epubpress-ingest" }
+epubpress-lan = { path = "../crates/epubpress-lan" }
+epubpress-manga = { path = "../crates/epubpress-manga" }
+epubpress-pdf = { path = "../crates/epubpress-pdf" }
+rfd.workspace = true
+slint.workspace = true
+tokio.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "epubpress-ingest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+encoding_rs.workspace = true
+epubpress-core = { path = "../epubpress-core" }
+image.workspace = true
+pulldown-cmark.workspace = true
+quick-xml.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

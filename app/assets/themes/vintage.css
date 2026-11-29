@@ -1,0 +1,3 @@
+/* Theme 1: Sách Giấy Cổ Điển (Vintage — Crimson Pro / EB Garamond) */
+h1 { text-align: center; letter-spacing: 0.08em; text-transform: uppercase; }
+hr.scene-break::after { content: "— ❖ —"; letter-spacing: 0.25em; }
