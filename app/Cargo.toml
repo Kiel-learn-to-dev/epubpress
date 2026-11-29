@@ -20,4 +20,5 @@ tokio.workspace = true
 slint-build.workspace = true
 
 [dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
 tempfile.workspace = true

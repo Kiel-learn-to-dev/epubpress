@@ -19,17 +19,17 @@ export component Btn inherits Rectangle {
     opacity: enabled ? 1.0 : 0.55;
     animate background { duration: Theme.t-fast; }
 
-    ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
-    }
     fs := FocusScope {
         enabled: root.enabled;
         key-pressed(e) => {
             if (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
             reject
         }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); fs.focus(); }
     }
     Text {
         text: root.text;
@@ -181,6 +181,8 @@ export component Select inherits Rectangle {
     in property <[string]> model;
     in-out property <int> current-index: 0;
     in-out property <string> current-value;
+    // Các mục có chỉ số >= first-locked chưa dùng được (hiện mờ, không chọn được).
+    in property <int> first-locked: 99999;
     callback selected(int);
 
     height: 40px;
@@ -240,11 +242,13 @@ export component Select inherits Rectangle {
                     background: opt-ta.has-hover ? Theme.accent-soft
                         : (i == root.current-index ? Theme.bg-subtle : transparent);
                     opt-ta := TouchArea {
-                        mouse-cursor: pointer;
+                        mouse-cursor: i < root.first-locked ? pointer : default;
                         clicked => {
-                            root.current-index = i;
-                            root.current-value = opt;
-                            root.selected(i);
+                            if (i < root.first-locked) {
+                                root.current-index = i;
+                                root.current-value = opt;
+                                root.selected(i);
+                            }
                         }
                     }
                     Text {
@@ -254,7 +258,7 @@ export component Select inherits Rectangle {
                         font-family: Theme.font-ui;
                         font-size: Theme.fs-small + 1px;
                         font-weight: i == root.current-index ? 700 : 500;
-                        color: Theme.text-primary;
+                        color: i < root.first-locked ? Theme.text-primary : Theme.text-muted;
                         vertical-alignment: center;
                         overflow: elide;
                     }

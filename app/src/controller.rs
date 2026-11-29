@@ -1,4 +1,5 @@
-﻿use std::path::{Path, PathBuf};
+﻿use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -20,6 +21,8 @@ pub struct QueuedBook {
     pub status_label: String,
     pub progress_percent: i32,
     pub flagged_count: i32,
+    /// Id ảnh người dùng bỏ tick ở tab "Duyệt ảnh" — sẽ bị loại khỏi bản xuất.
+    pub excluded_assets: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -28,6 +31,8 @@ pub struct QueueState {
     pub preset: BookPreset,
     pub cancel_flag: Arc<AtomicBool>,
     pub lan_shutdown: Option<oneshot::Sender<()>>,
+    /// Đang có một lượt Chạy hoạt động (chặn bấm Chạy hai lần).
+    pub running: bool,
 }
 
 impl QueueState {
@@ -54,6 +59,7 @@ impl QueueState {
             status_label: "Đang chờ".to_string(),
             progress_percent: 0,
             flagged_count: 0,
+            excluded_assets: HashSet::new(),
         });
         Ok(self.items.len() - 1)
     }
@@ -93,8 +99,14 @@ pub fn run_fast_recook_file(
     output_dir: &Path,
     theme: ThemeId,
     rules: &RecookRules,
+    excluded_assets: &HashSet<String>,
 ) -> Result<PathBuf, String> {
     let (_fmt, mut ir) = ingest_file(input_path).map_err(|e| e.to_string())?;
+    for asset in &mut ir.assets {
+        if excluded_assets.contains(&asset.id) {
+            asset.excluded = true;
+        }
+    }
     run_recook_pipeline(&mut ir, rules);
     ensure_cover_image(&mut ir, DEFAULT_COVER_FONT).map_err(|e| e.to_string())?;
     let toc = build_smart_toc_l1_l2(&mut ir);
@@ -163,6 +175,7 @@ mod tests {
                 out.path(),
                 epubpress_core::ThemeId::Vintage,
                 &epubpress_core::RecookRules::default(),
+                &HashSet::new(),
             )
             .unwrap_or_else(|e| panic!("{name}: {e}"));
             epubpress_epub::run_epubveri(&path).unwrap();

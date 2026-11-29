@@ -50,10 +50,10 @@ export component PreviewPanel inherits Rectangle {
             HorizontalLayout {
                 padding: 4px;
                 spacing: 4px;
-                TabItem { text: "Xem 3:4"; active: root.active-tab == 0; clicked => { root.active-tab = 0; } }
-                TabItem { text: "Mục lục"; active: root.active-tab == 1; badge: 0; clicked => { root.active-tab = 1; } }
-                TabItem { text: "Duyệt ảnh"; active: root.active-tab == 2; clicked => { root.active-tab = 2; } }
-                TabItem { text: "Cờ vàng"; active: root.active-tab == 3; badge: root.diff-rows.length; clicked => { root.active-tab = 3; } }
+                tab-page := TabItem { text: "Xem 3:4"; active: root.active-tab == 0; clicked => { root.active-tab = 0; } }
+                tab-toc := TabItem { text: "Mục lục"; active: root.active-tab == 1; badge: 0; clicked => { root.active-tab = 1; } }
+                tab-images := TabItem { text: "Duyệt ảnh"; active: root.active-tab == 2; clicked => { root.active-tab = 2; } }
+                tab-diff := TabItem { text: "Cờ vàng"; active: root.active-tab == 3; badge: root.diff-rows.length; clicked => { root.active-tab = 3; } }
             }
         }
 
@@ -125,8 +125,8 @@ export component PreviewPanel inherits Rectangle {
             spacing: Theme.space-md;
             HorizontalLayout {
                 spacing: Theme.space-sm;
-                Btn { text: "AI đề xuất mục lục (3A)"; clicked => { root.request-ai-toc(0); } }
-                Btn { text: "AI tự chia chương (3B)"; clicked => { root.request-ai-toc(1); } }
+                Btn { text: "AI đề xuất mục lục (sắp có)"; enabled: false; clicked => { root.request-ai-toc(0); } }
+                Btn { text: "AI tự chia chương (sắp có)"; enabled: false; clicked => { root.request-ai-toc(1); } }
             }
             if root.toc-rows.length == 0: EmptyState {
                 vertical-stretch: 1;
@@ -197,7 +197,7 @@ export component PreviewPanel inherits Rectangle {
                 vertical-stretch: 1;
                 VerticalLayout {
                     spacing: 2px;
-                    for img[idx] in root.image-rows: Check {
+                    for img[idx] in root.image-rows: img-check := Check {
                         label: img.label + (img.excluded ? " — đã loại" : "");
                         checked: !img.excluded;
                         toggled => { root.toggle-image-excluded(idx, !self.checked); }
@@ -249,8 +249,8 @@ export component PreviewPanel inherits Rectangle {
                             }
                             HorizontalLayout {
                                 spacing: Theme.space-sm;
-                                Btn { text: "Giữ bản gốc"; clicked => { root.resolve-diff(idx, false); } }
-                                Btn { text: "Dùng bản AI"; kind: 1; clicked => { root.resolve-diff(idx, true); } }
+                                keep-btn := Btn { text: "Giữ bản gốc"; clicked => { root.resolve-diff(idx, false); } }
+                                use-ai-btn := Btn { text: "Dùng bản AI"; kind: 1; clicked => { root.resolve-diff(idx, true); } }
                             }
                         }
                     }

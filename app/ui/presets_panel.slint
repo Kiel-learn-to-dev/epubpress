@@ -46,19 +46,20 @@ export component PresetsPanel inherits Rectangle {
 
             SectionLabel { text: "XỬ LÝ"; }
             FieldLabel { text: "Chế độ xử lý"; }
-            Select {
-                model: ["Re-cook nhanh (không AI)", "Re-cook + AI (FLM)", "PDF OCR (NPU v2)", "Manga 758×1024 (v3)"];
+            mode-select := Select {
+                first-locked: 1;
+                model: ["Re-cook nhanh (không AI)", "Re-cook + AI (FLM) — sắp có", "PDF OCR (NPU v2) — sắp có", "Manga 758×1024 (v3) — sắp có"];
                 current-index <=> root.selected-mode;
             }
             FieldLabel { text: "Theme trình bày"; }
-            Select {
+            theme-select := Select {
                 model: ["Sách cổ điển (Vintage)", "Editorial NYT", "Nghiên cứu / Học thuật"];
                 current-index <=> root.selected-theme;
             }
 
             Rectangle { height: Theme.space-sm; }
             SectionLabel { text: "FONT"; }
-            Btn { text: "Nạp font Windows (kiểm tra 146 dấu)"; clicked => { root.pick-windows-font(); } }
+            font-btn := Btn { text: "Nạp font Windows (kiểm tra 146 dấu)"; clicked => { root.pick-windows-font(); } }
             Rectangle {
                 background: root.font-gate-error ? Theme.danger-bg : Theme.success-bg;
                 border-radius: Theme.radius-sm;
@@ -76,7 +77,7 @@ export component PresetsPanel inherits Rectangle {
 
             Rectangle { height: Theme.space-sm; }
             SectionLabel { text: "QUY TẮC RE-COOK EPUB BẨN"; }
-            Check { label: "Lột vỏ CSS / calibre* cũ"; checked <=> root.rule-strip-css; }
+            rule-css := Check { label: "Lột vỏ CSS / calibre* cũ"; checked <=> root.rule-strip-css; }
             Check { label: "Dọn header / footer / số trang lặp"; checked <=> root.rule-headers; }
             Check { label: "Khâu đoạn văn ngắt dòng cứng"; checked <=> root.rule-reflow; }
             Check { label: "Lọc ảnh trắng / icon / watermark"; checked <=> root.rule-junk-images; }
@@ -98,12 +99,12 @@ export component PresetsPanel inherits Rectangle {
                     model: root.flm-models;
                     current-value <=> root.selected-flm-model;
                 }
-                Btn { width: 44px; text: "↻"; clicked => { root.refresh-flm-models(); } }
+                refresh-btn := Btn { width: 44px; text: "↻"; clicked => { root.refresh-flm-models(); } }
             }
 
             Rectangle { height: Theme.space-sm; }
             SectionLabel { text: "XUẤT SÁCH"; }
-            Btn { text: "Chọn thư mục OneDrive"; clicked => { root.pick-onedrive-dir(); } }
+            dir-btn := Btn { text: "Chọn thư mục OneDrive"; clicked => { root.pick-onedrive-dir(); } }
             Text {
                 text: root.onedrive-dir;
                 font-family: Theme.font-ui;
@@ -111,7 +112,7 @@ export component PresetsPanel inherits Rectangle {
                 color: Theme.text-muted;
                 wrap: word-wrap;
             }
-            Switch {
+            lan-switch := Switch {
                 label: "Bật LAN / OPDS server (:8787)";
                 checked <=> root.lan-server-enabled;
                 toggled => { root.toggle-lan-server(self.checked); }

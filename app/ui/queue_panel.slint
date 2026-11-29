@@ -49,7 +49,7 @@ export component QueuePanel inherits Rectangle {
             }
         }
 
-        Btn {
+        add-btn := Btn {
             text: "+ Thêm sách";
             kind: 1;
             clicked => { root.add-files-clicked(); }
@@ -64,9 +64,9 @@ export component QueuePanel inherits Rectangle {
 
         HorizontalLayout {
             spacing: Theme.space-sm;
-            Btn { text: "Chạy"; enabled: root.items.length > 0; clicked => { root.run-clicked(); } }
-            Btn { text: "Dừng"; enabled: root.items.length > 0; clicked => { root.pause-clicked(); } }
-            Btn { text: "Tiếp"; enabled: root.items.length > 0; clicked => { root.resume-clicked(); } }
+            run-btn := Btn { text: "Chạy"; enabled: root.items.length > 0; clicked => { root.run-clicked(); } }
+            pause-btn := Btn { text: "Dừng"; enabled: root.items.length > 0; clicked => { root.pause-clicked(); } }
+            resume-btn := Btn { text: "Tiếp"; enabled: root.items.length > 0; clicked => { root.resume-clicked(); } }
         }
 
         Rectangle {
@@ -84,7 +84,7 @@ export component QueuePanel inherits Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
                 spacing: Theme.space-sm;
-                for item[idx] in root.items: Rectangle {
+                for item[idx] in root.items: card := Rectangle {
                     background: idx == root.selected-index ? Theme.accent-soft
                         : (ta.has-hover ? Theme.bg-subtle : Theme.bg-panel);
                     border-width: 1px;

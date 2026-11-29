@@ -48,6 +48,9 @@ export component MainWindow inherits Window {
     callback pick-onedrive-dir();
     callback refresh-flm-models();
     callback toggle-lan-server(bool);
+    callback toggle-image-excluded(int, bool);
+    callback resolve-diff(int, bool);
+    in-out property <int> active-tab <=> preview.active-tab;
 
     VerticalLayout {
         // Thanh tiêu đề
@@ -112,7 +115,7 @@ export component MainWindow inherits Window {
             select-item(idx) => { root.select-item(idx); }
         }
 
-        PreviewPanel {
+        preview := PreviewPanel {
             horizontal-stretch: 50;
             min-width: 420px;
             preview-title: root.preview-title;
@@ -120,6 +123,8 @@ export component MainWindow inherits Window {
             toc-rows: root.toc-rows;
             image-rows: root.image-rows;
             diff-rows: root.diff-rows;
+            toggle-image-excluded(i, ex) => { root.toggle-image-excluded(i, ex); }
+            resolve-diff(i, ai) => { root.resolve-diff(i, ai); }
         }
 
         PresetsPanel {
