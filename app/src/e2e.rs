@@ -141,11 +141,30 @@ fn e2e_full_user_flow() {
             2,
             "Thêm sách không vào hàng đợi"
         );
-        assert!(
-            ui.get_toc_rows().row_count() > 0,
-            "Chọn sách không nạp mục lục"
-        );
+        wait_until("nạp xem trước", 120, || {
+            !ui.get_preview_loading() && ui.get_toc_rows().row_count() > 0
+        })
+        .await;
         assert_ne!(ui.get_preview_title().as_str(), "Chưa chọn sách");
+        assert!(
+            !ui.get_preview_after().is_empty(),
+            "Không có bản xem trước (Sau Re-cook)"
+        );
+        assert!(
+            !ui.get_preview_before().is_empty(),
+            "Không có bản xem trước (Gốc)"
+        );
+        assert!(
+            ui.get_recook_summary().contains("header"),
+            "Thiếu tóm tắt Re-cook: {}",
+            ui.get_recook_summary()
+        );
+
+        // Nút Gốc / Sau Re-cook
+        click(&ui, "PreviewPanel::view-before", 0).await;
+        assert!(ui.get_show_before_for_test(), "Nút Gốc không chuyển");
+        click(&ui, "PreviewPanel::view-after", 0).await;
+        assert!(!ui.get_show_before_for_test());
 
         // 2. Chọn thẻ sách thứ hai rồi quay lại thứ nhất
         click(&ui, "QueuePanel::card", 1).await;
@@ -156,6 +175,8 @@ fn e2e_full_user_flow() {
         );
         click(&ui, "QueuePanel::card", 0).await;
         assert_eq!(ui.get_selected_queue_index(), 0);
+        sleep(50).await;
+        wait_until("nạp lại cuốn 1", 120, || !ui.get_preview_loading()).await;
 
         // 3. Các tab
         for (id, n) in [
@@ -224,6 +245,14 @@ fn e2e_full_user_flow() {
         let before = ui.get_rule_strip_css();
         click(&ui, "PresetsPanel::rule-css", 0).await;
         assert_ne!(ui.get_rule_strip_css(), before, "Ô tick quy tắc không đổi");
+        assert!(
+            ui.get_preview_loading(),
+            "Đổi quy tắc phải tính lại xem trước"
+        );
+        wait_until("xem trước sau đổi quy tắc", 120, || {
+            !ui.get_preview_loading()
+        })
+        .await;
 
         click(&ui, "PresetsPanel::lan-switch", 0).await;
         assert!(
@@ -271,6 +300,15 @@ fn e2e_full_user_flow() {
             status_of(&ui, 1) == "Hoàn thành"
         })
         .await;
+
+        click(&ui, "PreviewPanel::tab-log", 0).await;
+        assert_eq!(ui.get_active_tab(), 4);
+        assert_eq!(ui.get_log_lines().row_count(), 2, "Nhật ký phải có 2 dòng");
+        let l = ui.get_log_lines().row_data(0).unwrap();
+        assert!(
+            l.contains("Hoàn thành") && l.contains("header"),
+            "Nhật ký thiếu chi tiết: {l}"
+        );
 
         let epubs: Vec<_> = std::fs::read_dir(&out_dir)
             .unwrap()

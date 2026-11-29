@@ -18,7 +18,19 @@ export component MainWindow inherits Window {
     in property <[QueueItem]> queue-items;
     in-out property <int> selected-queue-index: -1;
     in property <string> preview-title: "Chưa chọn sách";
-    in property <string> preview-body: "Thêm sách ở cột trái để xem trước bố cục 3:4 dọc (758×1024 — Boox Savi 6S).";
+    in property <string> preview-before: "Thêm sách ở cột trái để xem trước bố cục 3:4 dọc (758×1024 — Boox Savi 6S).";
+    in property <string> preview-after: "Thêm sách ở cột trái để xem trước bố cục 3:4 dọc (758×1024 — Boox Savi 6S).";
+    in property <string> recook-summary;
+    in property <bool> preview-loading: false;
+    in property <[string]> log-lines;
+    callback rules-changed();
+    changed selected-theme => { root.rules-changed(); }
+    changed rule-strip-css => { root.rules-changed(); }
+    changed rule-headers => { root.rules-changed(); }
+    changed rule-reflow => { root.rules-changed(); }
+    changed rule-junk-images => { root.rules-changed(); }
+    changed rule-drop-cap => { root.rules-changed(); }
+    changed rule-grayscale => { root.rules-changed(); }
     in property <[TocRow]> toc-rows;
     in property <[ImageRow]> image-rows;
     in property <[DiffRow]> diff-rows;
@@ -51,6 +63,7 @@ export component MainWindow inherits Window {
     callback toggle-image-excluded(int, bool);
     callback resolve-diff(int, bool);
     in-out property <int> active-tab <=> preview.active-tab;
+    in-out property <bool> show-before-for-test <=> preview.show-before;
 
     VerticalLayout {
         // Thanh tiêu đề
@@ -119,7 +132,11 @@ export component MainWindow inherits Window {
             horizontal-stretch: 50;
             min-width: 420px;
             preview-title: root.preview-title;
-            preview-body: root.preview-body;
+            preview-before: root.preview-before;
+            preview-after: root.preview-after;
+            recook-summary: root.recook-summary;
+            preview-loading: root.preview-loading;
+            log-lines: root.log-lines;
             toc-rows: root.toc-rows;
             image-rows: root.image-rows;
             diff-rows: root.diff-rows;

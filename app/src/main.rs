@@ -8,9 +8,10 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use controller::{check_windows_font, fetch_flm_models, run_fast_recook_file, QueueState};
-use epubpress_core::{Block, RecookRules, ThemeId};
-use epubpress_ingest::ingest_file;
+use controller::{
+    build_preview, check_windows_font, fetch_flm_models, run_fast_recook_file, QueueState,
+};
+use epubpress_core::{RecookRules, ThemeId};
 use epubpress_lan::serve_lan;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::oneshot;
@@ -100,7 +101,40 @@ fn update_item_async(
     });
 }
 
-fn load_preview(win: &MainWindow, state: &Arc<Mutex<QueueState>>, idx: i32) {
+fn rules_from_ui(win: &MainWindow) -> RecookRules {
+    RecookRules {
+        strip_legacy_css: win.get_rule_strip_css(),
+        remove_repeated_headers_footers: win.get_rule_headers(),
+        reflow_hard_line_breaks: win.get_rule_reflow(),
+        filter_junk_images: win.get_rule_junk_images(),
+        enable_drop_cap: win.get_rule_drop_cap(),
+        convert_images_grayscale: win.get_rule_grayscale(),
+    }
+}
+
+fn sync_log_to_ui(ui: &MainWindow, state: &QueueState) {
+    let lines: Vec<SharedString> = state.log.iter().rev().map(SharedString::from).collect();
+    ui.set_log_lines(ModelRc::new(Rc::new(VecModel::from(lines))));
+}
+
+fn push_log_async(ui_w: &slint::Weak<MainWindow>, st: &Arc<Mutex<QueueState>>, line: String) {
+    lock_state(st).log.push(line);
+    let ui_c = ui_w.clone();
+    let st_c = Arc::clone(st);
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(win) = ui_c.upgrade() {
+            sync_log_to_ui(&win, &lock_state(&st_c));
+        }
+    });
+}
+
+/// Nạp xem trước ở luồng nền (đọc sách + Re-cook thử trong bộ nhớ) rồi cập nhật UI.
+fn load_preview(
+    win: &MainWindow,
+    state: &Arc<Mutex<QueueState>>,
+    handle: &tokio::runtime::Handle,
+    idx: i32,
+) {
     let (path, excluded) = {
         let guard = lock_state(state);
         match guard.items.get(idx as usize) {
@@ -109,59 +143,61 @@ fn load_preview(win: &MainWindow, state: &Arc<Mutex<QueueState>>, idx: i32) {
         }
     };
     win.set_selected_queue_index(idx);
-    let Ok((_fmt, ir)) = ingest_file(&path) else {
-        win.set_preview_title(SharedString::from("Không đọc được sách"));
-        win.set_preview_body(SharedString::from(
-            "File này không mở được. Hãy kiểm tra định dạng hoặc thử file khác.",
-        ));
-        win.set_toc_rows(ModelRc::new(Rc::new(VecModel::from(Vec::<TocRow>::new()))));
-        win.set_image_rows(ModelRc::new(Rc::new(
-            VecModel::from(Vec::<ImageRow>::new()),
-        )));
-        return;
-    };
-    win.set_preview_title(SharedString::from(&ir.metadata.title));
-    let snippet: String = ir
-        .chapters
-        .first()
-        .map(|ch| {
-            ch.blocks
-                .iter()
-                .filter_map(|b| match b {
-                    Block::Paragraph { html_inline, .. } => {
-                        Some(epubpress_core::strip_html_tags(html_inline))
-                    }
-                    _ => None,
-                })
-                .take(6)
-                .collect::<Vec<_>>()
-                .join("\n\n")
-        })
-        .unwrap_or_default();
-    win.set_preview_body(SharedString::from(snippet));
-
-    let toc_rows: Vec<TocRow> = ir
-        .chapters
-        .iter()
-        .map(|c| TocRow {
-            id: SharedString::from(&c.id),
-            title: SharedString::from(&c.title),
-            ai_suggested: false,
-        })
-        .collect();
-    win.set_toc_rows(ModelRc::new(Rc::new(VecModel::from(toc_rows))));
-
-    let img_rows: Vec<ImageRow> = ir
-        .assets
-        .iter()
-        .map(|a| ImageRow {
-            id: SharedString::from(&a.id),
-            label: SharedString::from(format!("{} ({}×{})", a.id, a.width, a.height)),
-            excluded: a.excluded || excluded.contains(&a.id),
-        })
-        .collect();
-    win.set_image_rows(ModelRc::new(Rc::new(VecModel::from(img_rows))));
-    win.set_diff_rows(ModelRc::new(Rc::new(VecModel::from(Vec::<DiffRow>::new()))));
+    win.set_preview_loading(true);
+    let rules = rules_from_ui(win);
+    let ui_w = win.as_weak();
+    handle.spawn(async move {
+        let res = tokio::task::spawn_blocking(move || build_preview(&path, &rules, &excluded))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(win) = ui_w.upgrade() else { return };
+            if win.get_selected_queue_index() != idx {
+                return; // người dùng đã chọn cuốn khác
+            }
+            win.set_preview_loading(false);
+            match res {
+                Ok(p) => {
+                    win.set_preview_title(SharedString::from(p.title));
+                    win.set_preview_before(SharedString::from(p.before));
+                    win.set_preview_after(SharedString::from(p.after));
+                    win.set_recook_summary(SharedString::from(p.summary));
+                    let toc: Vec<TocRow> = p
+                        .toc
+                        .into_iter()
+                        .map(|(id, title)| TocRow {
+                            id: id.into(),
+                            title: title.into(),
+                            ai_suggested: false,
+                        })
+                        .collect();
+                    win.set_toc_rows(ModelRc::new(Rc::new(VecModel::from(toc))));
+                    let imgs: Vec<ImageRow> = p
+                        .images
+                        .into_iter()
+                        .map(|(id, label, excluded)| ImageRow {
+                            id: id.into(),
+                            label: label.into(),
+                            excluded,
+                        })
+                        .collect();
+                    win.set_image_rows(ModelRc::new(Rc::new(VecModel::from(imgs))));
+                    win.set_diff_rows(ModelRc::new(Rc::new(VecModel::from(Vec::<DiffRow>::new()))));
+                }
+                Err(e) => {
+                    win.set_preview_title(SharedString::from("Không đọc được sách"));
+                    win.set_preview_before(SharedString::from(e.clone()));
+                    win.set_preview_after(SharedString::from(e));
+                    win.set_recook_summary(SharedString::new());
+                    win.set_toc_rows(ModelRc::new(Rc::new(VecModel::from(Vec::<TocRow>::new()))));
+                    win.set_image_rows(ModelRc::new(Rc::new(VecModel::from(
+                        Vec::<ImageRow>::new(),
+                    ))));
+                }
+            }
+        });
+    });
 }
 
 /// Nối toàn bộ callback của UI với logic ứng dụng.
@@ -176,6 +212,7 @@ fn wire(
         let ui_weak = ui.as_weak();
         let st = Arc::clone(&state);
         let pickers = Rc::clone(&pickers);
+        let rt_h = handle.clone();
         ui.on_add_files_clicked(move || {
             let Some(files) = (pickers.files)() else {
                 return;
@@ -191,7 +228,7 @@ fn wire(
                 let auto_select = has_new && win.get_selected_queue_index() < 0;
                 drop(guard);
                 if auto_select {
-                    load_preview(&win, &st, first_new as i32);
+                    load_preview(&win, &st, &rt_h, first_new as i32);
                 }
             }
         });
@@ -201,9 +238,25 @@ fn wire(
     {
         let ui_weak = ui.as_weak();
         let st = Arc::clone(&state);
+        let rt_h = handle.clone();
         ui.on_select_item(move |idx| {
             if let Some(win) = ui_weak.upgrade() {
-                load_preview(&win, &st, idx);
+                load_preview(&win, &st, &rt_h, idx);
+            }
+        });
+    }
+
+    // Đổi quy tắc / theme -> tính lại xem trước cho cuốn đang chọn
+    {
+        let ui_weak = ui.as_weak();
+        let st = Arc::clone(&state);
+        let rt_h = handle.clone();
+        ui.on_rules_changed(move || {
+            if let Some(win) = ui_weak.upgrade() {
+                let sel = win.get_selected_queue_index();
+                if sel >= 0 {
+                    load_preview(&win, &st, &rt_h, sel);
+                }
             }
         });
     }
@@ -256,14 +309,7 @@ fn wire(
         let rt_handle = handle.clone();
         ui.on_run_clicked(move || {
             let Some(win) = ui_weak.upgrade() else { return };
-            let rules = RecookRules {
-                strip_legacy_css: win.get_rule_strip_css(),
-                remove_repeated_headers_footers: win.get_rule_headers(),
-                reflow_hard_line_breaks: win.get_rule_reflow(),
-                filter_junk_images: win.get_rule_junk_images(),
-                enable_drop_cap: win.get_rule_drop_cap(),
-                convert_images_grayscale: win.get_rule_grayscale(),
-            };
+            let rules = rules_from_ui(&win);
             let theme = theme_from_index(win.get_selected_theme());
 
             let (jobs, out_dir) = {
@@ -273,6 +319,8 @@ fn wire(
                 }
                 guard.running = true;
                 guard.clear_pause();
+                guard.log.clear();
+                sync_log_to_ui(&win, &guard);
                 for it in guard.items.iter_mut() {
                     it.status_label = "Đang chờ".into();
                     it.progress_percent = 0;
@@ -281,7 +329,14 @@ fn wire(
                     .items
                     .iter()
                     .enumerate()
-                    .map(|(i, it)| (i, it.path.clone(), it.excluded_assets.clone()))
+                    .map(|(i, it)| {
+                        (
+                            i,
+                            it.path.clone(),
+                            it.excluded_assets.clone(),
+                            it.file_name.clone(),
+                        )
+                    })
                     .collect();
                 let out_dir = guard
                     .preset
@@ -295,7 +350,7 @@ fn wire(
             let ui_w = ui_weak.clone();
             let st_bg = Arc::clone(&st);
             rt_handle.spawn(async move {
-                for (idx, path, excluded) in jobs {
+                for (idx, path, excluded, name) in jobs {
                     // "Dừng" = dừng sau cuốn đang xử lý; chờ tới khi bấm "Tiếp".
                     let mut announced = false;
                     while lock_state(&st_bg).cancel_flag.load(Ordering::Relaxed) {
@@ -318,8 +373,18 @@ fn wire(
                     .and_then(|r| r);
 
                     match res {
-                        Ok(_) => update_item_async(&ui_w, &st_bg, idx, "Hoàn thành".into(), 100),
-                        Err(e) => update_item_async(&ui_w, &st_bg, idx, format!("Lỗi: {e}"), 0),
+                        Ok((out_path, summary)) => {
+                            update_item_async(&ui_w, &st_bg, idx, "Hoàn thành".into(), 100);
+                            push_log_async(
+                                &ui_w,
+                                &st_bg,
+                                format!("Hoàn thành · {name}\n{summary}\n→ {}", out_path.display()),
+                            );
+                        }
+                        Err(e) => {
+                            update_item_async(&ui_w, &st_bg, idx, "Lỗi: xem tab Nhật ký".into(), 0);
+                            push_log_async(&ui_w, &st_bg, format!("Lỗi · {name}\n{e}"));
+                        }
                     }
                 }
                 lock_state(&st_bg).running = false;

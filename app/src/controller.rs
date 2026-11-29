@@ -1,10 +1,11 @@
-﻿use std::collections::HashSet;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use epubpress_ai::FlmClient;
-use epubpress_core::{compute_file_sha256, BookPreset, RecookRules, ThemeId};
+use epubpress_core::{compute_file_sha256, Block, BookIR, BookPreset, RecookRules, ThemeId};
+use epubpress_epub::recook::RecookReport;
 use epubpress_epub::{
     audit_ttf_font, build_smart_toc_l1_l2, ensure_cover_image, package_and_validate_epub,
     run_recook_pipeline, PackageOptions,
@@ -33,6 +34,8 @@ pub struct QueueState {
     pub lan_shutdown: Option<oneshot::Sender<()>>,
     /// Đang có một lượt Chạy hoạt động (chặn bấm Chạy hai lần).
     pub running: bool,
+    /// Nhật ký xử lý hiển thị ở tab "Nhật ký".
+    pub log: Vec<String>,
 }
 
 impl QueueState {
@@ -100,14 +103,16 @@ pub fn run_fast_recook_file(
     theme: ThemeId,
     rules: &RecookRules,
     excluded_assets: &HashSet<String>,
-) -> Result<PathBuf, String> {
+) -> Result<(PathBuf, String), String> {
     let (_fmt, mut ir) = ingest_file(input_path).map_err(|e| e.to_string())?;
     for asset in &mut ir.assets {
         if excluded_assets.contains(&asset.id) {
             asset.excluded = true;
         }
     }
-    run_recook_pipeline(&mut ir, rules);
+    let report = run_recook_pipeline(&mut ir, rules);
+    let chapters = ir.chapters.len();
+    let images_kept = ir.assets.iter().filter(|a| !a.excluded).count();
     ensure_cover_image(&mut ir, DEFAULT_COVER_FONT).map_err(|e| e.to_string())?;
     let toc = build_smart_toc_l1_l2(&mut ir);
 
@@ -128,7 +133,106 @@ pub fn run_fast_recook_file(
         &out_path,
     )
     .map_err(|e| e.to_string())?;
-    Ok(out_path)
+    let summary = format!(
+        "{} · {chapters} chương · giữ {images_kept} ảnh",
+        summarize_report(&report)
+    );
+    Ok((out_path, summary))
+}
+
+/// Mô tả ngắn những gì Re-cook đã làm với sách.
+pub fn summarize_report(r: &RecookReport) -> String {
+    let junk =
+        r.junk_images.blank_removed + r.junk_images.tiny_removed + r.junk_images.watermark_removed;
+    format!(
+        "đã dọn {} header/footer/số trang · khâu {} đoạn ngắt cứng · loại {} ảnh rác",
+        r.artifacts_removed, r.paragraphs_merged, junk
+    )
+}
+
+/// Trích văn bản trang đầu có nội dung (tiêu đề + vài đoạn) để xem trước.
+pub fn page_text(ir: &BookIR) -> String {
+    let count = |ch: &epubpress_core::Chapter| {
+        ch.blocks
+            .iter()
+            .filter(|b| matches!(b, Block::Paragraph { .. }))
+            .count()
+    };
+    let Some(ch) = ir
+        .chapters
+        .iter()
+        .find(|c| count(c) >= 3)
+        .or_else(|| ir.chapters.first())
+    else {
+        return String::new();
+    };
+    let mut parts: Vec<String> = Vec::new();
+    if !ch.title.trim().is_empty() {
+        parts.push(ch.title.trim().to_uppercase());
+    }
+    for b in &ch.blocks {
+        if parts.len() >= 9 {
+            break;
+        }
+        match b {
+            Block::Heading { text, .. } => parts.push(text.trim().to_string()),
+            Block::Paragraph { html_inline, .. } => {
+                let t = epubpress_core::strip_html_tags(html_inline);
+                if !t.trim().is_empty() {
+                    parts.push(t.trim().to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    parts.join(
+        "
+
+",
+    )
+}
+
+pub struct PreviewData {
+    pub title: String,
+    pub before: String,
+    pub after: String,
+    pub summary: String,
+    pub toc: Vec<(String, String)>,
+    pub images: Vec<(String, String, bool)>,
+}
+
+/// Đọc sách, chụp bản gốc, chạy Re-cook thử trong bộ nhớ (không ghi file) để xem trước "Sau".
+pub fn build_preview(
+    path: &Path,
+    rules: &RecookRules,
+    excluded: &HashSet<String>,
+) -> Result<PreviewData, String> {
+    let (_fmt, mut ir) = ingest_file(path).map_err(|e| e.to_string())?;
+    let before = page_text(&ir);
+    let report = run_recook_pipeline(&mut ir, rules);
+    let after = page_text(&ir);
+    Ok(PreviewData {
+        title: ir.metadata.title.clone(),
+        before,
+        after,
+        summary: summarize_report(&report),
+        toc: ir
+            .chapters
+            .iter()
+            .map(|c| (c.id.clone(), c.title.clone()))
+            .collect(),
+        images: ir
+            .assets
+            .iter()
+            .map(|a| {
+                (
+                    a.id.clone(),
+                    format!("{} ({}×{})", a.id, a.width, a.height),
+                    a.excluded || excluded.contains(&a.id),
+                )
+            })
+            .collect(),
+    })
 }
 
 pub fn check_windows_font(path: &Path) -> Result<String, String> {
@@ -177,7 +281,8 @@ mod tests {
                 &epubpress_core::RecookRules::default(),
                 &HashSet::new(),
             )
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .0;
             epubpress_epub::run_epubveri(&path).unwrap();
             eprintln!("{name}: {:?}", t.elapsed());
         }
