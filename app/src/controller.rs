@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+﻿use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -149,6 +149,26 @@ pub async fn fetch_flm_models(base_url: &str) -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
+    #[test]
+    fn fast_recook_mobi_and_azw3_fixtures_pass_epubveri() {
+        let fx = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../crates/epubpress-ingest/tests/fixtures");
+        let out = tempfile::tempdir().unwrap();
+        for name in ["sample.mobi", "sample.azw3"] {
+            let t = Instant::now();
+            let path = super::run_fast_recook_file(
+                &fx.join(name),
+                out.path(),
+                epubpress_core::ThemeId::Vintage,
+                &epubpress_core::RecookRules::default(),
+            )
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+            epubpress_epub::run_epubveri(&path).unwrap();
+            eprintln!("{name}: {:?}", t.elapsed());
+        }
+    }
     use std::io::Write;
     use tempfile::NamedTempFile;
 
