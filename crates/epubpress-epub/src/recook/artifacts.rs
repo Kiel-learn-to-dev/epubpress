@@ -67,20 +67,41 @@ mod tests {
                 html_inline: "Đắc Nhân Tâm - Dale Carnegie".into(),
             });
         }
-        blocks.push(Block::Paragraph { id: "n1".into(), html_inline: "12".into() });
-        blocks.push(Block::Paragraph { id: "n2".into(), html_inline: "Trang 45".into() });
-        blocks.push(Block::Paragraph { id: "n3".into(), html_inline: "- 99 -".into() });
-        blocks.push(Block::Paragraph { id: "k1".into(), html_inline: "Đúng vậy.".into() });
-        blocks.push(Block::Paragraph { id: "k2".into(), html_inline: "Đúng vậy.".into() });
+        blocks.push(Block::Paragraph {
+            id: "n1".into(),
+            html_inline: "12".into(),
+        });
+        blocks.push(Block::Paragraph {
+            id: "n2".into(),
+            html_inline: "Trang 45".into(),
+        });
+        blocks.push(Block::Paragraph {
+            id: "n3".into(),
+            html_inline: "- 99 -".into(),
+        });
+        blocks.push(Block::Paragraph {
+            id: "k1".into(),
+            html_inline: "Đúng vậy.".into(),
+        });
+        blocks.push(Block::Paragraph {
+            id: "k2".into(),
+            html_inline: "Đúng vậy.".into(),
+        });
 
         let mut ir = BookIR {
-            chapters: vec![Chapter { id: "c1".into(), title: "C1".into(), blocks }],
+            chapters: vec![Chapter {
+                id: "c1".into(),
+                title: "C1".into(),
+                blocks,
+            }],
             ..Default::default()
         };
 
         let removed = strip_repeated_headers_and_page_numbers(&mut ir);
         assert_eq!(removed, 8);
         assert_eq!(ir.chapters[0].blocks.len(), 2);
-        assert!(ir.stripped_artifacts.contains(&"Đắc Nhân Tâm - Dale Carnegie".to_string()));
+        assert!(ir
+            .stripped_artifacts
+            .contains(&"Đắc Nhân Tâm - Dale Carnegie".to_string()));
     }
 }

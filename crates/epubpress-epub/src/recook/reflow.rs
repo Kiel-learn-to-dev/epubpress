@@ -8,8 +8,14 @@ pub fn reflow_hard_line_breaks(ir: &mut BookIR) -> usize {
         let mut out: Vec<Block> = Vec::with_capacity(ch.blocks.len());
         for block in ch.blocks.drain(..) {
             if let (
-                Some(Block::Paragraph { html_inline: prev_html, .. }),
-                Block::Paragraph { html_inline: next_html, .. },
+                Some(Block::Paragraph {
+                    html_inline: prev_html,
+                    ..
+                }),
+                Block::Paragraph {
+                    html_inline: next_html,
+                    ..
+                },
             ) = (out.last_mut(), &block)
             {
                 let prev_plain = strip_html_tags(prev_html);
@@ -47,9 +53,18 @@ mod tests {
                 id: "c1".into(),
                 title: "C1".into(),
                 blocks: vec![
-                    Block::Paragraph { id: "p1".into(), html_inline: "Hôm nay trời rất".into() },
-                    Block::Paragraph { id: "p2".into(), html_inline: "đẹp và mát mẻ.".into() },
-                    Block::Paragraph { id: "p3".into(), html_inline: "Ngày mai tôi đi học.".into() },
+                    Block::Paragraph {
+                        id: "p1".into(),
+                        html_inline: "Hôm nay trời rất".into(),
+                    },
+                    Block::Paragraph {
+                        id: "p2".into(),
+                        html_inline: "đẹp và mát mẻ.".into(),
+                    },
+                    Block::Paragraph {
+                        id: "p3".into(),
+                        html_inline: "Ngày mai tôi đi học.".into(),
+                    },
                 ],
             }],
             ..Default::default()

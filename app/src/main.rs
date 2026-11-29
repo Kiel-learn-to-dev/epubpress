@@ -61,7 +61,9 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(files) = rfd::FileDialog::new()
                 .add_filter(
                     "Ebooks",
-                    &["epub", "mobi", "azw3", "prc", "fb2", "docx", "txt", "md", "pdf", "cbz"],
+                    &[
+                        "epub", "mobi", "azw3", "prc", "fb2", "docx", "txt", "md", "pdf", "cbz",
+                    ],
                 )
                 .pick_files()
             {

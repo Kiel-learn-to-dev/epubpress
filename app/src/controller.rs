@@ -112,7 +112,9 @@ pub fn check_windows_font(path: &Path) -> Result<String, String> {
     }
     Ok(format!(
         "Đạt chuẩn 146/146 dấu: {}",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("font.ttf")
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("font.ttf")
     ))
 }
 

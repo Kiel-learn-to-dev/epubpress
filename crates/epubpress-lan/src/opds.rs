@@ -15,7 +15,12 @@ pub fn list_catalog_books(dir: &Path) -> Vec<CatalogBook> {
             if !path.is_file() {
                 continue;
             }
-            let mime = match path.extension().and_then(|x| x.to_str()).map(str::to_lowercase).as_deref() {
+            let mime = match path
+                .extension()
+                .and_then(|x| x.to_str())
+                .map(str::to_lowercase)
+                .as_deref()
+            {
                 Some("epub") => "application/epub+zip",
                 Some("cbz") => "application/vnd.comicbook+zip",
                 _ => continue,

@@ -28,7 +28,12 @@ pub async fn suggest_toc_layer_3a(
             if let Block::Paragraph { id, html_inline } = block {
                 let s = html_inline.trim();
                 let len = s.chars().count();
-                if len > 2 && len < 90 && !s.ends_with('.') && !s.ends_with('?') && !s.ends_with('!') {
+                if len > 2
+                    && len < 90
+                    && !s.ends_with('.')
+                    && !s.ends_with('?')
+                    && !s.ends_with('!')
+                {
                     candidates.push((id.clone(), s.to_string()));
                 }
             }
@@ -115,7 +120,12 @@ async fn ask_segment_title(
     model: &str,
     words: &[String],
 ) -> Result<Option<String>, AiError> {
-    let head = words.iter().take(250).cloned().collect::<Vec<_>>().join(" ");
+    let head = words
+        .iter()
+        .take(250)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ");
     let tail = if words.len() > 250 {
         words
             .iter()

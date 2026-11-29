@@ -24,8 +24,17 @@ mod tests {
     #[test]
     fn honors_force_vlm_and_short_text_threshold() {
         let long_text = "Đây là một đoạn văn bản số dài hơn bốn mươi ký tự để kiểm tra phân luồng.";
-        assert!(matches!(classify_page_text(long_text, false), PdfPageMode::DigitalText(_)));
-        assert_eq!(classify_page_text(long_text, true), PdfPageMode::NeedsVlmOcr);
-        assert_eq!(classify_page_text("Trang 1", false), PdfPageMode::NeedsVlmOcr);
+        assert!(matches!(
+            classify_page_text(long_text, false),
+            PdfPageMode::DigitalText(_)
+        ));
+        assert_eq!(
+            classify_page_text(long_text, true),
+            PdfPageMode::NeedsVlmOcr
+        );
+        assert_eq!(
+            classify_page_text("Trang 1", false),
+            PdfPageMode::NeedsVlmOcr
+        );
     }
 }

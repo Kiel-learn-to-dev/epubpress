@@ -7,9 +7,7 @@ pub mod text_utils;
 pub mod unicode;
 
 pub use book_ir::{Block, BookIR, BookMetadata, Chapter, Footnote, ImageAsset};
-pub use checkpoint::{
-    CheckpointDb, JobRecord, JobStatus, UnitCheckpoint, UnitStatus, UnitType,
-};
+pub use checkpoint::{CheckpointDb, JobRecord, JobStatus, UnitCheckpoint, UnitStatus, UnitType};
 pub use config::{
     load_config_or_default, save_config, BookPreset, FontSelection, PipelineMode, RecookRules,
     ThemeId,

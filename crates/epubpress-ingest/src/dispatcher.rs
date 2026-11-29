@@ -77,12 +77,30 @@ mod tests {
 
     #[test]
     fn detects_all_supported_extensions() {
-        assert_eq!(detect_format(Path::new("a.epub")).unwrap(), SourceFormat::Epub);
-        assert_eq!(detect_format(Path::new("a.mobi")).unwrap(), SourceFormat::Mobi);
-        assert_eq!(detect_format(Path::new("a.azw3")).unwrap(), SourceFormat::Azw3);
-        assert_eq!(detect_format(Path::new("a.fb2")).unwrap(), SourceFormat::Fb2);
-        assert_eq!(detect_format(Path::new("a.docx")).unwrap(), SourceFormat::Docx);
-        assert_eq!(detect_format(Path::new("a.md")).unwrap(), SourceFormat::Markdown);
+        assert_eq!(
+            detect_format(Path::new("a.epub")).unwrap(),
+            SourceFormat::Epub
+        );
+        assert_eq!(
+            detect_format(Path::new("a.mobi")).unwrap(),
+            SourceFormat::Mobi
+        );
+        assert_eq!(
+            detect_format(Path::new("a.azw3")).unwrap(),
+            SourceFormat::Azw3
+        );
+        assert_eq!(
+            detect_format(Path::new("a.fb2")).unwrap(),
+            SourceFormat::Fb2
+        );
+        assert_eq!(
+            detect_format(Path::new("a.docx")).unwrap(),
+            SourceFormat::Docx
+        );
+        assert_eq!(
+            detect_format(Path::new("a.md")).unwrap(),
+            SourceFormat::Markdown
+        );
         assert!(detect_format(Path::new("a.exe")).is_err());
     }
 }

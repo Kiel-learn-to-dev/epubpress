@@ -220,12 +220,30 @@ mod tests {
                 id: "ch_01".into(),
                 title: "Full".into(),
                 blocks: vec![
-                    Block::Paragraph { id: "p1".into(), html_inline: "Lời nói đầu".into() },
-                    Block::Paragraph { id: "p2".into(), html_inline: "Nội dung mở đầu.".into() },
-                    Block::Paragraph { id: "p3".into(), html_inline: "Chương 1: Khởi đầu".into() },
-                    Block::Paragraph { id: "p4".into(), html_inline: "Đoạn văn chương 1.".into() },
-                    Block::Paragraph { id: "p5".into(), html_inline: "Chương 2: Hành trình".into() },
-                    Block::Paragraph { id: "p6".into(), html_inline: "Đoạn văn chương 2.".into() },
+                    Block::Paragraph {
+                        id: "p1".into(),
+                        html_inline: "Lời nói đầu".into(),
+                    },
+                    Block::Paragraph {
+                        id: "p2".into(),
+                        html_inline: "Nội dung mở đầu.".into(),
+                    },
+                    Block::Paragraph {
+                        id: "p3".into(),
+                        html_inline: "Chương 1: Khởi đầu".into(),
+                    },
+                    Block::Paragraph {
+                        id: "p4".into(),
+                        html_inline: "Đoạn văn chương 1.".into(),
+                    },
+                    Block::Paragraph {
+                        id: "p5".into(),
+                        html_inline: "Chương 2: Hành trình".into(),
+                    },
+                    Block::Paragraph {
+                        id: "p6".into(),
+                        html_inline: "Đoạn văn chương 2.".into(),
+                    },
                 ],
             }],
             ..Default::default()

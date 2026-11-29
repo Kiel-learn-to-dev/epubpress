@@ -31,9 +31,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let bytes = fs::read(f.path())?;
                             if let Ok(audit) = audit_ttf_font(&bytes) {
                                 if audit.is_valid() {
-                                    found_fonts.push((f.file_name().to_string_lossy().to_string(), f.path()));
+                                    found_fonts.push((
+                                        f.file_name().to_string_lossy().to_string(),
+                                        f.path(),
+                                    ));
                                 } else {
-                                    eprintln!("Bỏ qua {:?}: variable={}, thiếu {} dấu", f.path(), audit.is_variable_font, audit.missing_chars.len());
+                                    eprintln!(
+                                        "Bỏ qua {:?}: variable={}, thiếu {} dấu",
+                                        f.path(),
+                                        audit.is_variable_font,
+                                        audit.missing_chars.len()
+                                    );
                                 }
                             }
                         }

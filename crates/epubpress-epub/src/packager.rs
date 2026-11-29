@@ -58,8 +58,7 @@ pub fn package_and_validate_epub(
         zip.start_file("mimetype", stored)?;
         zip.write_all(b"application/epub+zip")?;
 
-        let deflated =
-            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
         zip.start_file("META-INF/container.xml", deflated)?;
         zip.write_all(
@@ -85,7 +84,11 @@ pub fn package_and_validate_epub(
             ));
             let lower = fname.to_lowercase();
             let weight = if lower.contains("bold") { "700" } else { "400" };
-            let style = if lower.contains("italic") { "italic" } else { "normal" };
+            let style = if lower.contains("italic") {
+                "italic"
+            } else {
+                "normal"
+            };
             font_faces_css.push_str(&format!(
                 "@font-face {{ font-family: \"EpubBody\"; src: url(\"{href}\"); font-weight: {weight}; font-style: {style}; }}\n"
             ));
@@ -99,7 +102,11 @@ pub fn package_and_validate_epub(
 
         // Cover
         if let Some(cover) = &ir.cover {
-            let ext = if cover.media_type == "image/png" { "png" } else { "jpg" };
+            let ext = if cover.media_type == "image/png" {
+                "png"
+            } else {
+                "jpg"
+            };
             let cover_href = format!("images/cover.{ext}");
             zip.start_file(format!("OEBPS/{cover_href}"), deflated)?;
             zip.write_all(&cover.data)?;
@@ -126,7 +133,11 @@ pub fn package_and_validate_epub(
         // Content images (bỏ qua ảnh bị excluded, khớp đúng đuôi png/jpg)
         let mut asset_hrefs: HashMap<String, String> = HashMap::new();
         for asset in ir.assets.iter().filter(|a| !a.excluded) {
-            let ext = if asset.media_type == "image/png" { "png" } else { "jpg" };
+            let ext = if asset.media_type == "image/png" {
+                "png"
+            } else {
+                "jpg"
+            };
             let href = format!("images/{}.{ext}", asset.id);
             asset_hrefs.insert(asset.id.clone(), href.clone());
             zip.start_file(format!("OEBPS/{href}"), deflated)?;
@@ -273,9 +284,18 @@ mod tests {
                 id: "raw".into(),
                 title: "Raw".into(),
                 blocks: vec![
-                    Block::Paragraph { id: "p1".into(), html_inline: "Chương 1: Khởi đầu".into() },
-                    Block::Paragraph { id: "p2".into(), html_inline: r#"<span class="calibre2">Hôm nay trời rất</span>"#.into() },
-                    Block::Paragraph { id: "p3".into(), html_inline: "đẹp -- và mát...".into() },
+                    Block::Paragraph {
+                        id: "p1".into(),
+                        html_inline: "Chương 1: Khởi đầu".into(),
+                    },
+                    Block::Paragraph {
+                        id: "p2".into(),
+                        html_inline: r#"<span class="calibre2">Hôm nay trời rất</span>"#.into(),
+                    },
+                    Block::Paragraph {
+                        id: "p3".into(),
+                        html_inline: "đẹp -- và mát...".into(),
+                    },
                 ],
             }],
             ..Default::default()

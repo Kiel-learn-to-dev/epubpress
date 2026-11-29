@@ -12,7 +12,9 @@ impl FormatReader for MobiReader {
     fn read_from_path(&self, path: &Path) -> Result<BookIR, IngestError> {
         let bytes = fs::read(path)?;
         parse_mobi_bytes(
-            path.file_stem().and_then(|s| s.to_str()).unwrap_or("MOBI Book"),
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("MOBI Book"),
             &bytes,
         )
     }
@@ -22,7 +24,9 @@ impl FormatReader for MobiReader {
 /// hỗ trợ nén PalmDOC LZ77 (compression = 2) và không nén (compression = 1).
 pub fn parse_mobi_bytes(fallback_title: &str, bytes: &[u8]) -> Result<BookIR, IngestError> {
     if bytes.len() < 86 {
-        return Err(IngestError::Parse("File MOBI/PRC quá ngắn hoặc hỏng header".into()));
+        return Err(IngestError::Parse(
+            "File MOBI/PRC quá ngắn hoặc hỏng header".into(),
+        ));
     }
 
     let num_records = u16::from_be_bytes([bytes[76], bytes[77]]) as usize;
@@ -39,7 +43,11 @@ pub fn parse_mobi_bytes(fallback_title: &str, bytes: &[u8]) -> Result<BookIR, In
     }
 
     let rec0_start = offsets[0];
-    let rec0_end = offsets.get(1).copied().unwrap_or(bytes.len()).min(bytes.len());
+    let rec0_end = offsets
+        .get(1)
+        .copied()
+        .unwrap_or(bytes.len())
+        .min(bytes.len());
     if rec0_start + 16 > rec0_end {
         return Err(IngestError::Parse("Record 0 MOBI bị cắt cụt".into()));
     }
@@ -57,7 +65,11 @@ pub fn parse_mobi_bytes(fallback_title: &str, bytes: &[u8]) -> Result<BookIR, In
     let max_rec = (1 + text_record_count).min(num_records);
     for i in 1..max_rec {
         let start = offsets[i];
-        let end = offsets.get(i + 1).copied().unwrap_or(bytes.len()).min(bytes.len());
+        let end = offsets
+            .get(i + 1)
+            .copied()
+            .unwrap_or(bytes.len())
+            .min(bytes.len());
         if start >= end {
             continue;
         }

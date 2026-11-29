@@ -88,9 +88,9 @@ fn is_blank_white_image(bytes: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
     use epubpress_core::{compute_bytes_sha256, Chapter, ImageAsset};
     use image::{ImageFormat, Rgb, RgbImage};
+    use std::io::Cursor;
 
     use super::*;
 
@@ -112,27 +112,86 @@ mod tests {
 
         let mut ir = BookIR {
             assets: vec![
-                ImageAsset { id: "w".into(), media_type: "image/png".into(), sha256: compute_bytes_sha256(&white), data: white, width: 100, height: 100, excluded: false },
-                ImageAsset { id: "t".into(), media_type: "image/png".into(), sha256: compute_bytes_sha256(&tiny), data: tiny, width: 32, height: 32, excluded: false },
-                ImageAsset { id: "r".into(), media_type: "image/png".into(), sha256: compute_bytes_sha256(&real), data: real, width: 120, height: 120, excluded: false },
-                ImageAsset { id: "m".into(), media_type: "image/png".into(), sha256: wm_sha, data: wm, width: 80, height: 80, excluded: false },
+                ImageAsset {
+                    id: "w".into(),
+                    media_type: "image/png".into(),
+                    sha256: compute_bytes_sha256(&white),
+                    data: white,
+                    width: 100,
+                    height: 100,
+                    excluded: false,
+                },
+                ImageAsset {
+                    id: "t".into(),
+                    media_type: "image/png".into(),
+                    sha256: compute_bytes_sha256(&tiny),
+                    data: tiny,
+                    width: 32,
+                    height: 32,
+                    excluded: false,
+                },
+                ImageAsset {
+                    id: "r".into(),
+                    media_type: "image/png".into(),
+                    sha256: compute_bytes_sha256(&real),
+                    data: real,
+                    width: 120,
+                    height: 120,
+                    excluded: false,
+                },
+                ImageAsset {
+                    id: "m".into(),
+                    media_type: "image/png".into(),
+                    sha256: wm_sha,
+                    data: wm,
+                    width: 80,
+                    height: 80,
+                    excluded: false,
+                },
             ],
             chapters: vec![Chapter {
                 id: "c1".into(),
                 title: "C1".into(),
                 blocks: vec![
-                    Block::Figure { asset_id: "r".into(), caption: None, alt: "".into() },
-                    Block::Figure { asset_id: "m".into(), caption: None, alt: "".into() },
-                    Block::Figure { asset_id: "m".into(), caption: None, alt: "".into() },
-                    Block::Figure { asset_id: "m".into(), caption: None, alt: "".into() },
-                    Block::Figure { asset_id: "m".into(), caption: None, alt: "".into() },
+                    Block::Figure {
+                        asset_id: "r".into(),
+                        caption: None,
+                        alt: "".into(),
+                    },
+                    Block::Figure {
+                        asset_id: "m".into(),
+                        caption: None,
+                        alt: "".into(),
+                    },
+                    Block::Figure {
+                        asset_id: "m".into(),
+                        caption: None,
+                        alt: "".into(),
+                    },
+                    Block::Figure {
+                        asset_id: "m".into(),
+                        caption: None,
+                        alt: "".into(),
+                    },
+                    Block::Figure {
+                        asset_id: "m".into(),
+                        caption: None,
+                        alt: "".into(),
+                    },
                 ],
             }],
             ..Default::default()
         };
 
         let report = filter_junk_images(&mut ir);
-        assert_eq!(report, ImageFilterReport { blank_removed: 1, tiny_removed: 1, watermark_removed: 1 });
+        assert_eq!(
+            report,
+            ImageFilterReport {
+                blank_removed: 1,
+                tiny_removed: 1,
+                watermark_removed: 1
+            }
+        );
         assert_eq!(ir.chapters[0].blocks.len(), 1);
     }
 }

@@ -60,7 +60,10 @@ impl FlmClient {
         let resp = self.http.get(&url).send().await?;
         let status = resp.status();
         if !status.is_success() {
-            return Err(AiError::ServerError(status.as_u16(), resp.text().await.unwrap_or_default()));
+            return Err(AiError::ServerError(
+                status.as_u16(),
+                resp.text().await.unwrap_or_default(),
+            ));
         }
         let parsed: ModelsResp = resp.json().await?;
         Ok(parsed.data.into_iter().map(|m| m.id).collect())
@@ -87,7 +90,11 @@ impl FlmClient {
     }
 
     /// Gửi 1 trang ảnh base64 stateless sang VLM (FastFlowLM) để OCR sang Markdown (Phase 6 v2).
-    pub async fn vision_ocr_page(&self, model: &str, image_base64: &str) -> Result<String, AiError> {
+    pub async fn vision_ocr_page(
+        &self,
+        model: &str,
+        image_base64: &str,
+    ) -> Result<String, AiError> {
         let payload = json!({
             "model": model,
             "temperature": 0.05,
@@ -180,7 +187,10 @@ mod tests {
         let client = FlmClient::new(server.uri());
         assert_eq!(client.list_models().await.unwrap(), vec!["gemma3:4b"]);
         assert_eq!(
-            client.chat_completion("gemma3:4b", "sys", "usr").await.unwrap(),
+            client
+                .chat_completion("gemma3:4b", "sys", "usr")
+                .await
+                .unwrap(),
             "OK"
         );
     }

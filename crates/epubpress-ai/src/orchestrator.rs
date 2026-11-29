@@ -33,7 +33,12 @@ pub async fn run_ai_proofread_with_checkpoint(
     let total_units = chunks.len() as u32;
     let sources: Vec<(u32, String)> = chunks
         .iter()
-        .map(|c| (c.unit_index, serde_json::to_string(&c.paragraphs).unwrap_or_default()))
+        .map(|c| {
+            (
+                c.unit_index,
+                serde_json::to_string(&c.paragraphs).unwrap_or_default(),
+            )
+        })
         .collect();
     db.init_units(file_hash, UnitType::EpubChunk, &sources)?;
     db.update_job_status(file_hash, JobStatus::Running, None)?;
@@ -82,7 +87,11 @@ pub async fn run_ai_proofread_with_checkpoint(
             .iter()
             .map(|a| (a.p_id.clone(), a.final_text.clone()))
             .collect();
-        let joined = out_pairs.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join(" ");
+        let joined = out_pairs
+            .iter()
+            .map(|(_, t)| t.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
         prev_overlap = extract_last_sentences(&joined, 3);
 
         db.save_unit_result(
@@ -198,6 +207,9 @@ mod tests {
                 html_inline: "Xin chào Việt Nam.".into(),
             }
         );
-        assert_eq!(db.get_job("h1").unwrap().unwrap().status, JobStatus::Completed);
+        assert_eq!(
+            db.get_job("h1").unwrap().unwrap().status,
+            JobStatus::Completed
+        );
     }
 }

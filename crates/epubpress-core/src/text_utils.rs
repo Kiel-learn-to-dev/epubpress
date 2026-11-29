@@ -43,7 +43,10 @@ mod tests {
 
     #[test]
     fn escape_xml_and_strip_tags_work() {
-        assert_eq!(escape_xml(r#"A & <B> "C""#), "A &amp; &lt;B&gt; &quot;C&quot;");
+        assert_eq!(
+            escape_xml(r#"A & <B> "C""#),
+            "A &amp; &lt;B&gt; &quot;C&quot;"
+        );
         assert_eq!(strip_html_tags("<span>Xin <b>chào</b></span>"), "Xin chào");
         assert!(ends_with_sentence_punct("Kết câu."));
         assert!(!ends_with_sentence_punct("Chưa kết"));
