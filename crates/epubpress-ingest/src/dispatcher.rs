@@ -73,34 +73,68 @@ pub fn ingest_file(path: &Path) -> Result<(SourceFormat, BookIR), IngestError> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use epubpress_core::Block;
+
     use super::*;
 
     #[test]
     fn detects_all_supported_extensions() {
-        assert_eq!(
-            detect_format(Path::new("a.epub")).unwrap(),
-            SourceFormat::Epub
-        );
-        assert_eq!(
-            detect_format(Path::new("a.mobi")).unwrap(),
-            SourceFormat::Mobi
-        );
-        assert_eq!(
-            detect_format(Path::new("a.azw3")).unwrap(),
-            SourceFormat::Azw3
-        );
-        assert_eq!(
-            detect_format(Path::new("a.fb2")).unwrap(),
-            SourceFormat::Fb2
-        );
-        assert_eq!(
-            detect_format(Path::new("a.docx")).unwrap(),
-            SourceFormat::Docx
-        );
-        assert_eq!(
-            detect_format(Path::new("a.md")).unwrap(),
-            SourceFormat::Markdown
-        );
-        assert!(detect_format(Path::new("a.exe")).is_err());
+        for (filename, format) in [
+            ("a.epub", SourceFormat::Epub),
+            ("a.mobi", SourceFormat::Mobi),
+            ("a.azw3", SourceFormat::Azw3),
+            ("a.prc", SourceFormat::Prc),
+            ("a.fb2", SourceFormat::Fb2),
+            ("a.docx", SourceFormat::Docx),
+            ("a.TXT", SourceFormat::Txt),
+            ("a.md", SourceFormat::Markdown),
+        ] {
+            assert_eq!(detect_format(Path::new(filename)).unwrap(), format);
+        }
+        assert!(matches!(
+            ingest_file(Path::new("a.exe")),
+            Err(IngestError::UnsupportedFormat(ext)) if ext == "exe"
+        ));
+    }
+
+    #[test]
+    fn routes_text_markdown_and_prc_and_normalizes_nfc() {
+        let dir = tempfile::tempdir().unwrap();
+        for (ext, format) in [("txt", SourceFormat::Txt), ("md", SourceFormat::Markdown)] {
+            let path = dir.path().join(format!("Sa\u{301}ch.{ext}"));
+            fs::write(&path, "No\u{323}\u{302}i dung").unwrap();
+            let (actual, ir) = ingest_file(&path).unwrap();
+            assert_eq!(actual, format);
+            assert_eq!(ir.metadata.title, "Sách");
+            assert!(matches!(
+                &ir.chapters[0].blocks[0],
+                Block::Paragraph { html_inline, .. } if html_inline == "Nội dung"
+            ));
+        }
+
+        let path = dir.path().join("sample.prc");
+        fs::write(&path, include_bytes!("../tests/fixtures/sample.mobi")).unwrap();
+        let (format, ir) = ingest_file(&path).unwrap();
+        assert_eq!(format, SourceFormat::Prc);
+        assert_eq!(ir.metadata.title, "Sách mẫu");
+        assert_eq!(ir.chapters[0].title, "MOBI");
+    }
+
+    #[test]
+    fn reports_tcvn3_and_vni_text_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for (filename, contents, expected) in [
+            ("a.txt", &b"C\xe9ng ho\xb5 x\xb7 h\xe9i"[..], "TCVN3"),
+            ("b.md", &b"Co\xe4ng ho\xf8a Vie\xe4t Nam"[..], "VNI"),
+        ] {
+            let path = dir.path().join(filename);
+            fs::write(&path, contents).unwrap();
+            assert!(matches!(
+                ingest_file(&path),
+                Err(IngestError::LegacyEncodingDetected(name)) if name == expected
+            ));
+        }
     }
 }

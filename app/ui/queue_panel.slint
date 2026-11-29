@@ -20,6 +20,8 @@ export component QueuePanel inherits Rectangle {
     callback resume-clicked();
     callback select-item(int);
     callback remove-item(int);
+    callback open-output();
+    in property <bool> can-open-output: false;
 
     background: Theme.bg-panel;
     border-radius: Theme.radius-lg;
@@ -62,13 +64,6 @@ export component QueuePanel inherits Rectangle {
             overflow: elide;
         }
 
-        HorizontalLayout {
-            spacing: Theme.space-sm;
-            run-btn := Btn { text: "Chạy"; enabled: root.items.length > 0; clicked => { root.run-clicked(); } }
-            pause-btn := Btn { text: "Dừng"; enabled: root.items.length > 0; clicked => { root.pause-clicked(); } }
-            resume-btn := Btn { text: "Tiếp"; enabled: root.items.length > 0; clicked => { root.resume-clicked(); } }
-        }
-
         Rectangle {
             height: 1px;
             background: Theme.border-subtle;
@@ -83,6 +78,7 @@ export component QueuePanel inherits Rectangle {
         if root.items.length > 0: ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
+                alignment: start;
                 spacing: Theme.space-sm;
                 for item[idx] in root.items: card := Rectangle {
                     background: idx == root.selected-index ? Theme.accent-soft
@@ -97,9 +93,34 @@ export component QueuePanel inherits Rectangle {
                         mouse-cursor: pointer;
                         clicked => { root.select-item(idx); }
                     }
+                    remove-btn := Rectangle {
+                        x: parent.width - 32px;
+                        y: 6px;
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: rm-ta.has-hover ? Theme.danger-bg : transparent;
+                        rm-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.remove-item(idx); }
+                        }
+                        Path {
+                            width: 10px;
+                            height: 10px;
+                            x: 8px;
+                            y: 8px;
+                            viewbox-width: 10;
+                            viewbox-height: 10;
+                            commands: "M 1 1 L 9 9 M 9 1 L 1 9";
+                            stroke: rm-ta.has-hover ? Theme.danger-fg : Theme.text-muted;
+                            stroke-width: 1.6px;
+                            stroke-line-cap: round;
+                        }
+                    }
 
                     VerticalLayout {
                         padding: 10px;
+                        padding-right: 36px;
                         spacing: 6px;
 
                         HorizontalLayout {
@@ -175,6 +196,11 @@ export component QueuePanel inherits Rectangle {
                     }
                 }
             }
+        }
+
+        if root.can-open-output: open-btn := Btn {
+            text: "Mở thư mục đã xuất";
+            clicked => { root.open-output(); }
         }
     }
 }

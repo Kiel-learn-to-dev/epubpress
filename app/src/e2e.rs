@@ -117,6 +117,8 @@ fn e2e_full_user_flow() {
     ui.show().unwrap();
     let state = Arc::new(Mutex::new(QueueState::default()));
 
+    let opened: Rc<RefCell<Vec<PathBuf>>> = Rc::new(RefCell::new(Vec::new()));
+    let opened2 = Rc::clone(&opened);
     let font_choice = Rc::new(RefCell::new(font.clone()));
     let fc = Rc::clone(&font_choice);
     let files = vec![book.clone(), small.clone()];
@@ -125,6 +127,7 @@ fn e2e_full_user_flow() {
         files: Box::new(move || Some(files.clone())),
         font: Box::new(move || Some(fc.borrow().clone())),
         folder: Box::new(move || Some(od.clone())),
+        open_path: Box::new(move |p| opened2.borrow_mut().push(p.to_path_buf())),
     });
     wire(&ui, rt.handle().clone(), Arc::clone(&state), pickers);
 
@@ -182,7 +185,7 @@ fn e2e_full_user_flow() {
         for (id, n) in [
             ("PreviewPanel::tab-toc", 1),
             ("PreviewPanel::tab-images", 2),
-            ("PreviewPanel::tab-diff", 3),
+            ("PreviewPanel::tab-log", 3),
             ("PreviewPanel::tab-page", 0),
         ] {
             click(&ui, id, 0).await;
@@ -224,7 +227,16 @@ fn e2e_full_user_flow() {
             "Tick lại ảnh phải gỡ khỏi danh sách loại"
         );
 
-        // 5. Cột phải: font, thư mục, LAN, tick quy tắc, dropdown
+        // 5. Cột phải: nâng cao đang gập -> mở ra, rồi font, thư mục, LAN, tick quy tắc, theme
+        assert!(
+            find_all(&ui, "PresetsPanel::font-btn").is_empty(),
+            "Tùy chọn nâng cao phải gập sẵn"
+        );
+        click(&ui, "PresetsPanel::adv-toggle", 0).await;
+        assert!(
+            !find_all(&ui, "PresetsPanel::font-btn").is_empty(),
+            "Bấm Tùy chọn nâng cao không mở ra"
+        );
         click(&ui, "PresetsPanel::font-btn", 0).await;
         assert!(
             ui.get_font_gate_status().starts_with("Đạt chuẩn"),
@@ -265,26 +277,28 @@ fn e2e_full_user_flow() {
             "Tắt LAN không dừng server"
         );
 
-        click(&ui, "PresetsPanel::theme-select", 0).await;
-        let opts = find_all(&ui, "Select::opt-ta");
-        assert!(
-            opts.len() >= 3,
-            "Dropdown theme không mở danh sách ({} mục)",
-            opts.len()
-        );
-        opts[1]
-            .single_click(slint::platform::PointerEventButton::Left)
-            .await;
-        sleep(30).await;
-        assert_eq!(
-            ui.get_selected_theme(),
-            1,
-            "Chọn theme trong dropdown không có tác dụng"
-        );
+        click(&ui, "PresetsPanel::theme-1", 0).await;
+        assert_eq!(ui.get_selected_theme(), 1, "Chọn theme không có tác dụng");
+        click(&ui, "PresetsPanel::theme-2", 0).await;
+        assert_eq!(ui.get_selected_theme(), 2);
+        click(&ui, "PresetsPanel::theme-0", 0).await;
+        assert_eq!(ui.get_selected_theme(), 0);
+        wait_until("xem trước sau đổi theme", 120, || {
+            !ui.get_preview_loading()
+        })
+        .await;
 
         // 6. Chạy + Dừng ngay: cuốn 1 xong, cuốn 2 phải "Tạm dừng"; "Tiếp" thì chạy nốt
-        click(&ui, "QueuePanel::run-btn", 0).await;
-        click(&ui, "QueuePanel::pause-btn", 0).await;
+        // Một nút hành động duy nhất: Chuẩn hóa -> Dừng -> Tiếp tục
+        click(&ui, "PresetsPanel::action-btn", 0).await;
+        assert_eq!(
+            ui.get_run_state(),
+            1,
+            "Bấm Chuẩn hóa phải vào trạng thái đang chạy"
+        );
+        assert_eq!(ui.get_active_tab(), 3, "Chạy phải tự mở tab Nhật ký");
+        click(&ui, "PresetsPanel::action-btn", 0).await;
+        assert_eq!(ui.get_run_state(), 2);
         wait_until("cuốn 1 hoàn thành", 240, || {
             status_of(&ui, 0) == "Hoàn thành"
         })
@@ -295,14 +309,15 @@ fn e2e_full_user_flow() {
         .await;
         sleep(1200).await;
         assert_eq!(status_of(&ui, 1), "Tạm dừng", "Dừng không giữ cuốn 2 lại");
-        click(&ui, "QueuePanel::resume-btn", 0).await;
+        click(&ui, "PresetsPanel::action-btn", 0).await;
+        assert_eq!(ui.get_run_state(), 1);
         wait_until("cuốn 2 hoàn thành", 120, || {
             status_of(&ui, 1) == "Hoàn thành"
         })
         .await;
 
-        click(&ui, "PreviewPanel::tab-log", 0).await;
-        assert_eq!(ui.get_active_tab(), 4);
+        wait_until("trở về rảnh", 30, || ui.get_run_state() == 0).await;
+        assert_eq!(ui.get_active_tab(), 3);
         assert_eq!(ui.get_log_lines().row_count(), 2, "Nhật ký phải có 2 dòng");
         let l = ui.get_log_lines().row_data(0).unwrap();
         assert!(
@@ -321,6 +336,23 @@ fn e2e_full_user_flow() {
             "Phải xuất đủ 2 file EPUB, thấy {}",
             epubs.len()
         );
+
+        // Mở thư mục đã xuất
+        assert!(ui.get_can_open_output(), "Phải hiện nút Mở thư mục đã xuất");
+        click(&ui, "QueuePanel::open-btn", 0).await;
+        assert_eq!(opened.borrow().len(), 1, "Nút Mở thư mục không gọi mở");
+        assert!(opened.borrow()[0].starts_with(&out_dir));
+
+        // Xóa sách khỏi hàng đợi: xóa cuốn đang chọn (0) -> xem trước về trạng thái trống
+        click(&ui, "QueuePanel::remove-btn", 0).await;
+        assert_eq!(
+            ui.get_queue_items().row_count(),
+            1,
+            "Nút × không xóa được sách"
+        );
+        assert_eq!(ui.get_selected_queue_index(), -1);
+        click(&ui, "QueuePanel::remove-btn", 0).await;
+        assert_eq!(ui.get_queue_items().row_count(), 0);
 
         slint::quit_event_loop().unwrap();
     })

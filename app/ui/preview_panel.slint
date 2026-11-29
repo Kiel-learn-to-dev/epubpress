@@ -14,13 +14,6 @@ export struct ImageRow {
     excluded: bool,
 }
 
-export struct DiffRow {
-    p_id: string,
-    original_text: string,
-    ai_text: string,
-    diff_percent: int,
-}
-
 export component PreviewPanel inherits Rectangle {
     in-out property <int> active-tab: 0;
     in property <string> preview-title: "Chưa chọn sách";
@@ -32,11 +25,8 @@ export component PreviewPanel inherits Rectangle {
     in-out property <bool> show-before: false;
     in property <[TocRow]> toc-rows;
     in property <[ImageRow]> image-rows;
-    in property <[DiffRow]> diff-rows;
 
-    callback request-ai-toc(int); // 0 = Lớp 3A, 1 = Lớp 3B
     callback toggle-image-excluded(int, bool);
-    callback resolve-diff(int, bool); // true = dùng bản AI, false = giữ bản gốc
 
     background: Theme.bg-panel;
     border-radius: Theme.radius-lg;
@@ -55,11 +45,10 @@ export component PreviewPanel inherits Rectangle {
             HorizontalLayout {
                 padding: 4px;
                 spacing: 4px;
-                tab-page := TabItem { text: "Xem 3:4"; active: root.active-tab == 0; clicked => { root.active-tab = 0; } }
-                tab-toc := TabItem { text: "Mục lục"; active: root.active-tab == 1; badge: 0; clicked => { root.active-tab = 1; } }
-                tab-images := TabItem { text: "Duyệt ảnh"; active: root.active-tab == 2; clicked => { root.active-tab = 2; } }
-                tab-diff := TabItem { text: "Cờ vàng"; active: root.active-tab == 3; badge: root.diff-rows.length; clicked => { root.active-tab = 3; } }
-                tab-log := TabItem { text: "Nhật ký"; active: root.active-tab == 4; badge: root.log-lines.length; clicked => { root.active-tab = 4; } }
+                tab-page := TabItem { text: "Xem trước"; active: root.active-tab == 0; clicked => { root.active-tab = 0; } }
+                tab-toc := TabItem { text: "Mục lục"; active: root.active-tab == 1; clicked => { root.active-tab = 1; } }
+                tab-images := TabItem { text: "Ảnh"; active: root.active-tab == 2; clicked => { root.active-tab = 2; } }
+                tab-log := TabItem { text: "Nhật ký"; active: root.active-tab == 3; badge: root.log-lines.length; clicked => { root.active-tab = 3; } }
             }
         }
 
@@ -69,45 +58,24 @@ export component PreviewPanel inherits Rectangle {
             spacing: Theme.space-md;
 
             // Trước / Sau khi Re-cook + tóm tắt những gì đã thay đổi
-            HorizontalLayout {
-                spacing: Theme.space-sm;
-                Rectangle {
-                    width: 190px;
-                    height: 36px;
-                    border-radius: 9px;
-                    background: Theme.bg-canvas;
-                    HorizontalLayout {
-                        padding: 3px;
-                        spacing: 3px;
-                        view-after := TabItem { text: "Sau Re-cook"; active: !root.show-before; clicked => { root.show-before = false; } }
-                        view-before := TabItem { text: "Gốc"; active: root.show-before; clicked => { root.show-before = true; } }
-                    }
-                }
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.preview-loading ? "Đang phân tích sách…" : root.recook-summary;
-                    font-family: Theme.font-ui;
-                    font-size: Theme.fs-small;
-                    color: Theme.text-muted;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    overflow: elide;
+            Rectangle {
+                width: 190px;
+                height: 36px;
+                border-radius: 9px;
+                background: Theme.bg-canvas;
+                HorizontalLayout {
+                    padding: 3px;
+                    spacing: 3px;
+                    view-after := TabItem { text: "Sau Re-cook"; active: !root.show-before; clicked => { root.show-before = false; } }
+                    view-before := TabItem { text: "Gốc"; active: root.show-before; clicked => { root.show-before = true; } }
                 }
             }
-
-            Rectangle {
-                background: Theme.warning-bg;
-                border-radius: Theme.radius-sm;
-                height: 40px;
-                Text {
-                    text: "Thử dấu kép 212 PPI:  Ế Ề Ể Ễ Ệ Ắ Ằ Ẳ Ẵ Ặ Ớ Ờ Ở Ỡ Ợ Ứ Ừ Ử Ữ Ự";
-                    font-family: Theme.font-page;
-                    font-size: 13px;
-                    color: Theme.warning-fg;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
+            Text {
+                text: root.preview-loading ? "Đang phân tích sách…" : root.recook-summary;
+                font-family: Theme.font-ui;
+                font-size: Theme.fs-small;
+                color: Theme.text-muted;
+                wrap: word-wrap;
             }
 
             // "Mặt bàn" chứa trang giấy tỉ lệ 758:1024
@@ -117,8 +85,20 @@ export component PreviewPanel inherits Rectangle {
                 border-radius: Theme.radius-md;
                 clip: true;
 
+                Text {
+                    x: 12px;
+                    y: parent.height - 28px;
+                    width: parent.width - 24px;
+                    text: "Thử dấu kép 212 PPI:  Ế Ề Ể Ễ Ệ Ắ Ằ Ẳ Ẵ Ặ Ớ Ờ Ở Ỡ Ợ Ứ Ừ Ử Ữ Ự";
+                    font-family: Theme.font-page;
+                    font-size: 11px;
+                    color: Theme.warning-fg;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+
                 page := Rectangle {
-                    height: min(parent.height - 32px, (parent.width - 32px) * 1024 / 758);
+                    height: min(parent.height - 56px, (parent.width - 32px) * 1024 / 758);
                     width: self.height * 758 / 1024;
                     x: (parent.width - self.width) / 2;
                     y: 16px;
@@ -129,6 +109,7 @@ export component PreviewPanel inherits Rectangle {
 
                     ScrollView {
                         VerticalLayout {
+                            alignment: start;
                             padding: 28px;
                             spacing: 14px;
                             Text {
@@ -152,8 +133,8 @@ export component PreviewPanel inherits Rectangle {
             }
         }
 
-        // Tab 4: Nhật ký xử lý
-        if root.active-tab == 4: VerticalLayout {
+        // Tab 3: Nhật ký xử lý
+        if root.active-tab == 3: VerticalLayout {
             vertical-stretch: 1;
             if root.log-lines.length == 0: EmptyState {
                 vertical-stretch: 1;
@@ -163,6 +144,7 @@ export component PreviewPanel inherits Rectangle {
             if root.log-lines.length > 0: ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
+                    alignment: start;
                     spacing: 6px;
                     for line in root.log-lines: Rectangle {
                         background: Theme.bg-subtle;
@@ -186,11 +168,6 @@ export component PreviewPanel inherits Rectangle {
         if root.active-tab == 1: VerticalLayout {
             vertical-stretch: 1;
             spacing: Theme.space-md;
-            HorizontalLayout {
-                spacing: Theme.space-sm;
-                Btn { text: "AI đề xuất mục lục (sắp có)"; enabled: false; clicked => { root.request-ai-toc(0); } }
-                Btn { text: "AI tự chia chương (sắp có)"; enabled: false; clicked => { root.request-ai-toc(1); } }
-            }
             if root.toc-rows.length == 0: EmptyState {
                 vertical-stretch: 1;
                 title: "Chưa có mục lục";
@@ -199,6 +176,7 @@ export component PreviewPanel inherits Rectangle {
             if root.toc-rows.length > 0: ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
+                    alignment: start;
                     spacing: 2px;
                     for row in root.toc-rows: Rectangle {
                         height: 38px;
@@ -259,63 +237,12 @@ export component PreviewPanel inherits Rectangle {
             if root.image-rows.length > 0: ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
+                    alignment: start;
                     spacing: 2px;
                     for img[idx] in root.image-rows: img-check := Check {
                         label: img.label + (img.excluded ? " — đã loại" : "");
                         checked: !img.excluded;
                         toggled => { root.toggle-image-excluded(idx, !self.checked); }
-                    }
-                }
-            }
-        }
-
-        // Tab 3: Cờ vàng (diff > 15%)
-        if root.active-tab == 3: VerticalLayout {
-            vertical-stretch: 1;
-            if root.diff-rows.length == 0: EmptyState {
-                vertical-stretch: 1;
-                title: "Không có đoạn nào bị lệch";
-                hint: "Các đoạn AI sửa lệch hơn 15% so với bản gốc sẽ hiện ở đây để bạn duyệt.";
-            }
-            if root.diff-rows.length > 0: ScrollView {
-                vertical-stretch: 1;
-                VerticalLayout {
-                    spacing: Theme.space-md;
-                    for d[idx] in root.diff-rows: Rectangle {
-                        background: Theme.bg-subtle;
-                        border-radius: Theme.radius-md;
-                        border-width: 1px;
-                        border-color: Theme.border-subtle;
-                        VerticalLayout {
-                            padding: Theme.space-md;
-                            spacing: 6px;
-                            Text {
-                                text: d.p_id + " · lệch " + d.diff_percent + "%";
-                                font-family: Theme.font-ui;
-                                font-size: Theme.fs-small;
-                                font-weight: 700;
-                                color: Theme.warning-fg;
-                            }
-                            Text {
-                                text: "Gốc: " + d.original_text;
-                                font-family: Theme.font-page;
-                                font-size: 13px;
-                                wrap: word-wrap;
-                                color: Theme.text-primary;
-                            }
-                            Text {
-                                text: "AI: " + d.ai_text;
-                                font-family: Theme.font-page;
-                                font-size: 13px;
-                                wrap: word-wrap;
-                                color: Theme.accent;
-                            }
-                            HorizontalLayout {
-                                spacing: Theme.space-sm;
-                                keep-btn := Btn { text: "Giữ bản gốc"; clicked => { root.resolve-diff(idx, false); } }
-                                use-ai-btn := Btn { text: "Dùng bản AI"; kind: 1; clicked => { root.resolve-diff(idx, true); } }
-                            }
-                        }
                     }
                 }
             }

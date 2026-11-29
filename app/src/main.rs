@@ -8,9 +8,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use controller::{
-    build_preview, check_windows_font, fetch_flm_models, run_fast_recook_file, QueueState,
-};
+use controller::{build_preview, check_windows_font, run_fast_recook_file, QueueState};
 use epubpress_core::{RecookRules, ThemeId};
 use epubpress_lan::serve_lan;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -23,6 +21,8 @@ pub struct Pickers {
     pub files: Box<dyn Fn() -> Option<Vec<PathBuf>>>,
     pub font: Box<dyn Fn() -> Option<PathBuf>>,
     pub folder: Box<dyn Fn() -> Option<PathBuf>>,
+    /// Mở thư mục chứa file đã xuất trong Explorer.
+    pub open_path: Box<dyn Fn(&std::path::Path)>,
 }
 
 impl Pickers {
@@ -44,6 +44,11 @@ impl Pickers {
                     .pick_file()
             }),
             folder: Box::new(|| rfd::FileDialog::new().pick_folder()),
+            open_path: Box::new(|p| {
+                let _ = std::process::Command::new("explorer")
+                    .arg(format!("/select,{}", p.display()))
+                    .spawn();
+            }),
         }
     }
 }
@@ -183,7 +188,6 @@ fn load_preview(
                         })
                         .collect();
                     win.set_image_rows(ModelRc::new(Rc::new(VecModel::from(imgs))));
-                    win.set_diff_rows(ModelRc::new(Rc::new(VecModel::from(Vec::<DiffRow>::new()))));
                 }
                 Err(e) => {
                     win.set_preview_title(SharedString::from("Không đọc được sách"));
@@ -198,6 +202,26 @@ fn load_preview(
             }
         });
     });
+}
+
+/// Thêm file vào hàng đợi; nếu chưa chọn cuốn nào thì tự chọn cuốn mới đầu tiên và nạp xem trước.
+fn add_files(
+    win: &MainWindow,
+    st: &Arc<Mutex<QueueState>>,
+    handle: &tokio::runtime::Handle,
+    files: Vec<PathBuf>,
+) {
+    let mut guard = lock_state(st);
+    let first_new = guard.items.len();
+    for path in files {
+        let _ = guard.add_path(path);
+    }
+    sync_queue_to_ui(win, &guard);
+    let auto_select = guard.items.len() > first_new && win.get_selected_queue_index() < 0;
+    drop(guard);
+    if auto_select {
+        load_preview(win, st, handle, first_new as i32);
+    }
 }
 
 /// Nối toàn bộ callback của UI với logic ứng dụng.
@@ -217,19 +241,8 @@ fn wire(
             let Some(files) = (pickers.files)() else {
                 return;
             };
-            let mut guard = lock_state(&st);
-            let first_new = guard.items.len();
-            for path in files {
-                let _ = guard.add_path(path);
-            }
             if let Some(win) = ui_weak.upgrade() {
-                sync_queue_to_ui(&win, &guard);
-                let has_new = guard.items.len() > first_new;
-                let auto_select = has_new && win.get_selected_queue_index() < 0;
-                drop(guard);
-                if auto_select {
-                    load_preview(&win, &st, &rt_h, first_new as i32);
-                }
+                add_files(&win, &st, &rt_h, files);
             }
         });
     }
@@ -261,6 +274,50 @@ fn wire(
         });
     }
 
+    // Xóa sách khỏi hàng đợi
+    {
+        let ui_weak = ui.as_weak();
+        let st = Arc::clone(&state);
+        ui.on_remove_item(move |idx| {
+            let Some(win) = ui_weak.upgrade() else { return };
+            let mut guard = lock_state(&st);
+            if guard.running || idx < 0 || idx as usize >= guard.items.len() {
+                return;
+            }
+            guard.items.remove(idx as usize);
+            sync_queue_to_ui(&win, &guard);
+            let sel = win.get_selected_queue_index();
+            if sel == idx {
+                win.set_selected_queue_index(-1);
+                win.set_preview_title(SharedString::from("Chưa chọn sách"));
+                let hint = SharedString::from(
+                    "Thêm sách ở cột trái để xem trước bố cục 3:4 dọc (758×1024 — Boox Savi 6S).",
+                );
+                win.set_preview_before(hint.clone());
+                win.set_preview_after(hint);
+                win.set_recook_summary(SharedString::new());
+                win.set_toc_rows(ModelRc::new(Rc::new(VecModel::from(Vec::<TocRow>::new()))));
+                win.set_image_rows(ModelRc::new(Rc::new(
+                    VecModel::from(Vec::<ImageRow>::new()),
+                )));
+            } else if sel > idx {
+                win.set_selected_queue_index(sel - 1);
+            }
+        });
+    }
+
+    // Mở thư mục chứa file đã xuất gần nhất
+    {
+        let st = Arc::clone(&state);
+        let pickers = Rc::clone(&pickers);
+        ui.on_open_output(move || {
+            let last = lock_state(&st).last_output.clone();
+            if let Some(p) = last {
+                (pickers.open_path)(&p);
+            }
+        });
+    }
+
     // Duyệt ảnh: bỏ/giữ ảnh cho sách đang chọn
     {
         let ui_weak = ui.as_weak();
@@ -283,22 +340,6 @@ fn wire(
                     item.excluded_assets.remove(&id);
                 }
             }
-        });
-    }
-
-    // Cờ vàng: quyết định xong thì gỡ khỏi danh sách duyệt
-    {
-        let ui_weak = ui.as_weak();
-        ui.on_resolve_diff(move |row, _use_ai| {
-            let Some(win) = ui_weak.upgrade() else { return };
-            let rows: Vec<DiffRow> = win
-                .get_diff_rows()
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| *i != row as usize)
-                .map(|(_, r)| r)
-                .collect();
-            win.set_diff_rows(ModelRc::new(Rc::new(VecModel::from(rows))));
         });
     }
 
@@ -338,11 +379,9 @@ fn wire(
                         )
                     })
                     .collect();
-                let out_dir = guard
-                    .preset
-                    .onedrive_output_dir
-                    .clone()
-                    .unwrap_or_else(|| PathBuf::from("output"));
+                let out_dir = guard.preset.onedrive_output_dir.clone();
+                win.set_run_state(1);
+                win.set_active_tab(3); // mở tab Nhật ký để thấy tiến trình
                 sync_queue_to_ui(&win, &guard);
                 (jobs, out_dir)
             };
@@ -362,7 +401,10 @@ fn wire(
                     }
                     update_item_async(&ui_w, &st_bg, idx, "Đang xử lý…".into(), 10);
 
-                    let out = out_dir.clone();
+                    let out = out_dir
+                        .clone()
+                        .or_else(|| path.parent().map(|p| p.to_path_buf()))
+                        .unwrap_or_else(|| PathBuf::from("."));
                     let rules = rules.clone();
                     let res = tokio::task::spawn_blocking(move || {
                         std::fs::create_dir_all(&out).ok();
@@ -375,6 +417,7 @@ fn wire(
                     match res {
                         Ok((out_path, summary)) => {
                             update_item_async(&ui_w, &st_bg, idx, "Hoàn thành".into(), 100);
+                            lock_state(&st_bg).last_output = Some(out_path.clone());
                             push_log_async(
                                 &ui_w,
                                 &st_bg,
@@ -387,7 +430,18 @@ fn wire(
                         }
                     }
                 }
-                lock_state(&st_bg).running = false;
+                let any_done = {
+                    let mut g = lock_state(&st_bg);
+                    g.running = false;
+                    g.last_output.is_some()
+                };
+                let ui_c = ui_w.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(win) = ui_c.upgrade() {
+                        win.set_run_state(0);
+                        win.set_can_open_output(any_done);
+                    }
+                });
             });
         });
     }
@@ -395,11 +449,23 @@ fn wire(
     // Tạm dừng / Tiếp tục
     {
         let st = Arc::clone(&state);
-        ui.on_pause_clicked(move || lock_state(&st).request_pause());
+        let ui_weak = ui.as_weak();
+        ui.on_pause_clicked(move || {
+            lock_state(&st).request_pause();
+            if let Some(win) = ui_weak.upgrade() {
+                win.set_run_state(2);
+            }
+        });
     }
     {
         let st = Arc::clone(&state);
-        ui.on_resume_clicked(move || lock_state(&st).clear_pause());
+        let ui_weak = ui.as_weak();
+        ui.on_resume_clicked(move || {
+            lock_state(&st).clear_pause();
+            if let Some(win) = ui_weak.upgrade() {
+                win.set_run_state(1);
+            }
+        });
     }
 
     // Kiểm tra font Windows qua cổng 146 dấu
@@ -439,28 +505,6 @@ fn wire(
         });
     }
 
-    // Làm mới danh sách model FastFlowLM
-    {
-        let ui_weak = ui.as_weak();
-        let rt_handle = handle.clone();
-        ui.on_refresh_flm_models(move || {
-            let ui_w = ui_weak.clone();
-            rt_handle.spawn(async move {
-                if let Ok(models) = fetch_flm_models("http://localhost:52625/v1").await {
-                    if !models.is_empty() {
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(win) = ui_w.upgrade() {
-                                let shared: Vec<SharedString> =
-                                    models.into_iter().map(SharedString::from).collect();
-                                win.set_flm_models(ModelRc::new(Rc::new(VecModel::from(shared))));
-                            }
-                        });
-                    }
-                }
-            });
-        });
-    }
-
     // Bật/tắt LAN / OPDS Server (:8787)
     {
         let st = Arc::clone(&state);
@@ -472,7 +516,13 @@ fn wire(
                     .preset
                     .onedrive_output_dir
                     .clone()
-                    .unwrap_or_else(|| PathBuf::from("output"));
+                    .or_else(|| {
+                        guard
+                            .last_output
+                            .as_ref()
+                            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                    })
+                    .unwrap_or_else(|| PathBuf::from("."));
                 let (tx, rx) = oneshot::channel();
                 guard.lan_shutdown = Some(tx);
                 rt_handle.spawn(async move {
@@ -492,7 +542,17 @@ fn main() -> Result<(), slint::PlatformError> {
         .expect("build tokio runtime");
     let ui = MainWindow::new()?;
     let state = Arc::new(Mutex::new(QueueState::default()));
-    wire(&ui, rt.handle().clone(), state, Rc::new(Pickers::native()));
+    wire(
+        &ui,
+        rt.handle().clone(),
+        Arc::clone(&state),
+        Rc::new(Pickers::native()),
+    );
+    // Kéo file thả lên biểu tượng app / "Mở bằng EpubPress" => đã nằm sẵn trong hàng đợi.
+    let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if !args.is_empty() {
+        add_files(&ui, &state, rt.handle(), args);
+    }
     ui.run()
 }
 

@@ -1,9 +1,9 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Btn, Check, Switch, Field, Select, SectionLabel, FieldLabel } from "widgets.slint";
+import { Btn, Check, Switch, TabItem, SectionLabel } from "widgets.slint";
+import { SectionToggle } from "toggle.slint";
 
 export component PresetsPanel inherits Rectangle {
-    in-out property <int> selected-mode: 0;
     in-out property <int> selected-theme: 0;
     in-out property <bool> rule-strip-css: true;
     in-out property <bool> rule-headers: true;
@@ -11,126 +11,146 @@ export component PresetsPanel inherits Rectangle {
     in-out property <bool> rule-junk-images: true;
     in-out property <bool> rule-drop-cap: false;
     in-out property <bool> rule-grayscale: true;
-    in-out property <string> protected-terms-text: "Boox Savi 6S, FastFlowLM";
-    in property <[string]> flm-models: ["gemma3:4b"];
-    in-out property <string> selected-flm-model: "gemma3:4b";
     in property <string> font-gate-status: "Mặc định Theme (Static TTF 146/146 dấu)";
     in property <bool> font-gate-error: false;
-    in property <string> onedrive-dir: "Chưa chọn thư mục OneDrive";
+    in property <string> onedrive-dir: "Mặc định: cùng thư mục với sách gốc";
     in-out property <bool> lan-server-enabled: false;
     in property <string> lan-server-url: "http://localhost:8787/opds";
+    in property <int> queue-count: 0;
+    // 0 = rảnh, 1 = đang chạy, 2 = đã bấm dừng
+    in property <int> run-state: 0;
+    in-out property <bool> advanced-open: false;
 
     callback pick-windows-font();
     callback pick-onedrive-dir();
-    callback refresh-flm-models();
     callback toggle-lan-server(bool);
+    callback run-clicked();
+    callback pause-clicked();
+    callback resume-clicked();
 
     background: Theme.bg-panel;
     border-radius: Theme.radius-lg;
     border-width: 1px;
     border-color: Theme.border-subtle;
 
-    ScrollView {
-        VerticalLayout {
-            padding: Theme.space-lg;
-            spacing: Theme.space-sm;
+    VerticalLayout {
+        padding: Theme.space-lg;
+        spacing: Theme.space-md;
 
-            Text {
-                text: "Cấu hình & Xuất sách";
-                font-family: Theme.font-ui;
-                font-size: Theme.fs-title;
-                font-weight: 700;
-                color: Theme.text-primary;
-            }
-            Rectangle { height: Theme.space-xs; }
+        Text {
+            text: "Cấu hình";
+            font-family: Theme.font-ui;
+            font-size: Theme.fs-title;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
 
-            SectionLabel { text: "XỬ LÝ"; }
-            FieldLabel { text: "Chế độ xử lý"; }
-            mode-select := Select {
-                first-locked: 1;
-                model: ["Re-cook nhanh (không AI)", "Re-cook + AI (FLM) — sắp có", "PDF OCR (NPU v2) — sắp có", "Manga 758×1024 (v3) — sắp có"];
-                current-index <=> root.selected-mode;
-            }
-            FieldLabel { text: "Theme trình bày"; }
-            theme-select := Select {
-                model: ["Sách cổ điển (Vintage)", "Editorial NYT", "Nghiên cứu / Học thuật"];
-                current-index <=> root.selected-theme;
-            }
-
-            Rectangle { height: Theme.space-sm; }
-            SectionLabel { text: "FONT"; }
-            font-btn := Btn { text: "Nạp font Windows (kiểm tra 146 dấu)"; clicked => { root.pick-windows-font(); } }
-            Rectangle {
-                background: root.font-gate-error ? Theme.danger-bg : Theme.success-bg;
-                border-radius: Theme.radius-sm;
-                VerticalLayout {
-                    padding: 10px;
-                    Text {
-                        text: root.font-gate-status;
-                        font-family: Theme.font-ui;
-                        font-size: Theme.fs-small;
-                        color: root.font-gate-error ? Theme.danger-fg : Theme.success-fg;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-
-            Rectangle { height: Theme.space-sm; }
-            SectionLabel { text: "QUY TẮC RE-COOK EPUB BẨN"; }
-            rule-css := Check { label: "Lột vỏ CSS / calibre* cũ"; checked <=> root.rule-strip-css; }
-            Check { label: "Dọn header / footer / số trang lặp"; checked <=> root.rule-headers; }
-            Check { label: "Khâu đoạn văn ngắt dòng cứng"; checked <=> root.rule-reflow; }
-            Check { label: "Lọc ảnh trắng / icon / watermark"; checked <=> root.rule-junk-images; }
-            Check { label: "Drop cap đầu chương (Vintage)"; checked <=> root.rule-drop-cap; }
-            Check { label: "Ảnh grayscale JPEG 82%"; checked <=> root.rule-grayscale; }
-
-            Rectangle { height: Theme.space-sm; }
-            SectionLabel { text: "THUẬT NGỮ & AI"; }
-            FieldLabel { text: "Protected terms (cách nhau dấu phẩy)"; }
-            Field {
-                text <=> root.protected-terms-text;
-                placeholder: "Ví dụ: Boox, Kindle";
-            }
-            FieldLabel { text: "Model FastFlowLM (NPU XDNA 2)"; }
-            HorizontalLayout {
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
                 spacing: Theme.space-sm;
-                Select {
-                    horizontal-stretch: 1;
-                    model: root.flm-models;
-                    current-value <=> root.selected-flm-model;
-                }
-                refresh-btn := Btn { width: 44px; text: "↻"; clicked => { root.refresh-flm-models(); } }
-            }
 
-            Rectangle { height: Theme.space-sm; }
-            SectionLabel { text: "XUẤT SÁCH"; }
-            dir-btn := Btn { text: "Chọn thư mục OneDrive"; clicked => { root.pick-onedrive-dir(); } }
-            Text {
-                text: root.onedrive-dir;
-                font-family: Theme.font-ui;
-                font-size: Theme.fs-small;
-                color: Theme.text-muted;
-                wrap: word-wrap;
-            }
-            lan-switch := Switch {
-                label: "Bật LAN / OPDS server (:8787)";
-                checked <=> root.lan-server-enabled;
-                toggled => { root.toggle-lan-server(self.checked); }
-            }
-            if root.lan-server-enabled: Rectangle {
-                background: Theme.accent-soft;
-                border-radius: Theme.radius-sm;
-                VerticalLayout {
-                    padding: 10px;
-                    Text {
-                        text: "OPDS: " + root.lan-server-url;
-                        font-family: Theme.font-ui;
-                        font-size: Theme.fs-small;
-                        font-weight: 700;
-                        color: Theme.accent;
-                        wrap: word-wrap;
+                SectionLabel { text: "KIỂU TRÌNH BÀY"; }
+                Rectangle {
+                    height: 44px;
+                    border-radius: 11px;
+                    background: Theme.bg-canvas;
+                    HorizontalLayout {
+                        padding: 4px;
+                        spacing: 4px;
+                        theme-0 := TabItem { text: "Cổ điển"; active: root.selected-theme == 0; clicked => { root.selected-theme = 0; } }
+                        theme-1 := TabItem { text: "Editorial"; active: root.selected-theme == 1; clicked => { root.selected-theme = 1; } }
+                        theme-2 := TabItem { text: "Học thuật"; active: root.selected-theme == 2; clicked => { root.selected-theme = 2; } }
                     }
                 }
+
+                Rectangle { height: Theme.space-sm; }
+                SectionLabel { text: "LƯU SÁCH Ở ĐÂU"; }
+                Text {
+                    text: root.onedrive-dir;
+                    font-family: Theme.font-ui;
+                    font-size: Theme.fs-small + 1px;
+                    color: Theme.text-primary;
+                    wrap: word-wrap;
+                }
+                dir-btn := Btn { text: "Chọn thư mục khác…"; clicked => { root.pick-onedrive-dir(); } }
+
+                Rectangle { height: Theme.space-sm; }
+                adv-toggle := SectionToggle {
+                    text: "Tùy chọn nâng cao";
+                    hint: "quy tắc dọn, font, OPDS";
+                    open <=> root.advanced-open;
+                }
+
+                if root.advanced-open: VerticalLayout {
+                    alignment: start;
+                    spacing: Theme.space-sm;
+
+                    SectionLabel { text: "QUY TẮC DỌN EPUB BẨN"; }
+                    rule-css := Check { label: "Lột vỏ CSS / calibre* cũ"; checked <=> root.rule-strip-css; }
+                    Check { label: "Dọn header / footer / số trang lặp"; checked <=> root.rule-headers; }
+                    Check { label: "Khâu đoạn văn ngắt dòng cứng"; checked <=> root.rule-reflow; }
+                    Check { label: "Lọc ảnh trắng / icon / watermark"; checked <=> root.rule-junk-images; }
+                    Check { label: "Drop cap đầu chương (Vintage)"; checked <=> root.rule-drop-cap; }
+                    Check { label: "Ảnh grayscale JPEG 82%"; checked <=> root.rule-grayscale; }
+
+                    Rectangle { height: Theme.space-sm; }
+                    SectionLabel { text: "FONT"; }
+                    font-btn := Btn { text: "Kiểm tra font Windows (146 dấu)"; clicked => { root.pick-windows-font(); } }
+                    Rectangle {
+                        background: root.font-gate-error ? Theme.danger-bg : Theme.success-bg;
+                        border-radius: Theme.radius-sm;
+                        VerticalLayout {
+                            padding: 10px;
+                            Text {
+                                text: root.font-gate-status;
+                                font-family: Theme.font-ui;
+                                font-size: Theme.fs-small;
+                                color: root.font-gate-error ? Theme.danger-fg : Theme.success-fg;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    Rectangle { height: Theme.space-sm; }
+                    SectionLabel { text: "CHIA SẺ QUA MẠNG LAN"; }
+                    lan-switch := Switch {
+                        label: "Bật OPDS server (:8787)";
+                        checked <=> root.lan-server-enabled;
+                        toggled => { root.toggle-lan-server(self.checked); }
+                    }
+                    if root.lan-server-enabled: Rectangle {
+                        background: Theme.accent-soft;
+                        border-radius: Theme.radius-sm;
+                        VerticalLayout {
+                            padding: 10px;
+                            Text {
+                                text: "OPDS: " + root.lan-server-url;
+                                font-family: Theme.font-ui;
+                                font-size: Theme.fs-small;
+                                font-weight: 700;
+                                color: Theme.accent;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Nút hành động chính: luôn nằm cuối, không phải cuộn tìm
+        action-btn := Btn {
+            height: 48px;
+            kind: root.run-state == 1 ? 0 : 1;
+            enabled: root.queue-count > 0;
+            text: root.run-state == 1 ? "Dừng sau cuốn này"
+                : root.run-state == 2 ? "Tiếp tục"
+                : (root.queue-count == 0 ? "Thêm sách để bắt đầu" : "Chuẩn hóa " + root.queue-count + " sách");
+            clicked => {
+                if (root.run-state == 0) { root.run-clicked(); }
+                else if (root.run-state == 1) { root.pause-clicked(); }
+                else { root.resume-clicked(); }
             }
         }
     }

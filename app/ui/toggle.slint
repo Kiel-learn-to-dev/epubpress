@@ -1,0 +1,51 @@
+import { Theme } from "theme.slint";
+
+// Tiêu đề có thể mở/đóng (dùng cho nhóm "Tùy chọn nâng cao")
+export component SectionToggle inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    in-out property <bool> open: false;
+    height: 44px;
+    border-radius: Theme.radius-sm;
+    background: ta.has-hover ? Theme.bg-subtle : transparent;
+    animate background { duration: Theme.t-fast; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open = !root.open; }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+        Path {
+            width: 12px;
+            height: 12px;
+            y: (root.height - self.height) / 2;
+            viewbox-width: 12;
+            viewbox-height: 12;
+            commands: root.open ? "M 2 4 L 6 8 L 10 4" : "M 4 2 L 8 6 L 4 10";
+            stroke: Theme.text-secondary;
+            stroke-width: 1.8px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+        }
+        Text {
+            text: root.text;
+            font-family: Theme.font-ui;
+            font-size: Theme.fs-small + 1px;
+            font-weight: 700;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.hint;
+            font-family: Theme.font-ui;
+            font-size: Theme.fs-small;
+            color: Theme.text-muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}

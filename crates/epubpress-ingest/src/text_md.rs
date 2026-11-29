@@ -39,21 +39,18 @@ impl FormatReader for TextMdReader {
 }
 
 pub fn parse_plain_text_to_ir(title: &str, text: &str) -> BookIR {
-    let normalized = text.replace("\r\n", "\n");
     let mut blocks = Vec::new();
     let mut p_idx = 0usize;
+    let mut paragraph = Vec::new();
 
-    for raw_para in normalized.split("\n\n") {
-        let cleaned = raw_para.trim();
-        if cleaned.is_empty() {
-            continue;
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            push_plain_text_paragraph(&mut blocks, &mut p_idx, &mut paragraph);
+        } else {
+            paragraph.push(line.trim());
         }
-        p_idx += 1;
-        blocks.push(Block::Paragraph {
-            id: format!("p_{p_idx}"),
-            html_inline: escape_xml(cleaned).replace('\n', " "),
-        });
     }
+    push_plain_text_paragraph(&mut blocks, &mut p_idx, &mut paragraph);
 
     BookIR {
         metadata: BookMetadata {
@@ -68,6 +65,18 @@ pub fn parse_plain_text_to_ir(title: &str, text: &str) -> BookIR {
         }],
         ..Default::default()
     }
+}
+
+fn push_plain_text_paragraph(blocks: &mut Vec<Block>, p_idx: &mut usize, lines: &mut Vec<&str>) {
+    if lines.is_empty() {
+        return;
+    }
+    *p_idx += 1;
+    blocks.push(Block::Paragraph {
+        id: format!("p_{p_idx}"),
+        html_inline: escape_xml(&lines.join(" ")),
+    });
+    lines.clear();
 }
 
 pub fn parse_markdown_to_ir(title: &str, md: &str) -> BookIR {
@@ -245,18 +254,34 @@ mod tests {
     }
 
     #[test]
+    fn read_plain_txt_splits_paragraphs_on_whitespace_only_lines() {
+        let ir = parse_plain_text_to_ir("Test", "Đoạn 1.\r\n \t\r\nĐoạn 2.");
+        assert!(matches!(
+            ir.chapters[0].blocks.as_slice(),
+            [Block::Paragraph { html_inline: first, .. }, Block::Paragraph { html_inline: second, .. }]
+                if first == "Đoạn 1." && second == "Đoạn 2."
+        ));
+    }
+
+    #[test]
     fn read_markdown_preserves_headings_emphasis_lists_tables() {
         let md = "# Chương 1\n\nXin **chào** *bạn*.\n\n- Mục 1\n- Mục 2\n\n| A | B |\n|---|---|\n| 1 | 2 |\n";
         let ir = parse_markdown_to_ir("Notes", md);
         assert!(matches!(
-            ir.chapters[0].blocks[0],
-            Block::Heading { level: 1, .. }
+            &ir.chapters[0].blocks[0],
+            Block::Heading { level: 1, text, .. } if text == "Chương 1"
         ));
-        assert!(matches!(ir.chapters[0].blocks[1], Block::Paragraph { .. }));
         assert!(matches!(
-            ir.chapters[0].blocks[2],
-            Block::List { ordered: false, .. }
+            &ir.chapters[0].blocks[1],
+            Block::Paragraph { html_inline, .. } if html_inline == "Xin <strong>chào</strong> <em>bạn</em>."
         ));
-        assert!(matches!(ir.chapters[0].blocks[3], Block::Table { .. }));
+        assert!(matches!(
+            &ir.chapters[0].blocks[2],
+            Block::List { ordered: false, items } if items == &["Mục 1", "Mục 2"]
+        ));
+        assert!(matches!(
+            &ir.chapters[0].blocks[3],
+            Block::Table { headers, rows } if headers == &["A", "B"] && rows.len() == 1 && rows[0] == ["1", "2"]
+        ));
     }
 }

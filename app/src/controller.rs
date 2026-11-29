@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use epubpress_ai::FlmClient;
 use epubpress_core::{compute_file_sha256, Block, BookIR, BookPreset, RecookRules, ThemeId};
 use epubpress_epub::recook::RecookReport;
 use epubpress_epub::{
@@ -36,6 +35,8 @@ pub struct QueueState {
     pub running: bool,
     /// Nhật ký xử lý hiển thị ở tab "Nhật ký".
     pub log: Vec<String>,
+    /// File EPUB xuất gần nhất (để nút "Mở thư mục đã xuất").
+    pub last_output: Option<PathBuf>,
 }
 
 impl QueueState {
@@ -254,13 +255,6 @@ pub fn check_windows_font(path: &Path) -> Result<String, String> {
             .and_then(|n| n.to_str())
             .unwrap_or("font.ttf")
     ))
-}
-
-pub async fn fetch_flm_models(base_url: &str) -> Result<Vec<String>, String> {
-    FlmClient::new(base_url)
-        .list_models()
-        .await
-        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

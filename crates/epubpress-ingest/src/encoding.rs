@@ -73,6 +73,22 @@ mod tests {
             utf16.extend_from_slice(&unit.to_le_bytes());
         }
         assert_eq!(decode_text_bytes(&utf16).unwrap(), "Hi");
+
+        let mut utf16_be = vec![0xFE, 0xFF];
+        for unit in "Hi".encode_utf16() {
+            utf16_be.extend_from_slice(&unit.to_be_bytes());
+        }
+        assert_eq!(decode_text_bytes(&utf16_be).unwrap(), "Hi");
+    }
+
+    #[test]
+    fn decodes_windows_1258_and_detects_vni() {
+        let windows_1258 = [0x58, 0x69, 0x6e, 0x20, 0xe0, 0x6f];
+        assert_eq!(decode_text_bytes(&windows_1258).unwrap(), "Xin ào");
+        assert_eq!(
+            detect_legacy_vietnamese_encoding("Coäng hoøa Vieät Nam"),
+            Some("VNI")
+        );
     }
 
     #[test]
