@@ -85,20 +85,8 @@ export component PreviewPanel inherits Rectangle {
                 border-radius: Theme.radius-md;
                 clip: true;
 
-                Text {
-                    x: 12px;
-                    y: parent.height - 28px;
-                    width: parent.width - 24px;
-                    text: "Thử dấu kép 212 PPI:  Ế Ề Ể Ễ Ệ Ắ Ằ Ẳ Ẵ Ặ Ớ Ờ Ở Ỡ Ợ Ứ Ừ Ử Ữ Ự";
-                    font-family: Theme.font-page;
-                    font-size: 11px;
-                    color: Theme.warning-fg;
-                    horizontal-alignment: center;
-                    overflow: elide;
-                }
-
                 page := Rectangle {
-                    height: min(parent.height - 56px, (parent.width - 32px) * 1024 / 758);
+                    height: min(parent.height - 32px, (parent.width - 32px) * 1024 / 758);
                     width: self.height * 758 / 1024;
                     x: (parent.width - self.width) / 2;
                     y: 16px;
