@@ -111,5 +111,18 @@ mod tests {
         assert_eq!(ir.metadata.title, format!("Tiêu đề {nfc_e}"));
         assert_eq!(ir.chapters[0].title, format!("Chương {nfc_e}"));
         assert_eq!(ir.footnotes[0].content_html, format!("Ghi chú {nfc_e}"));
+        match &ir.chapters[0].blocks[0] {
+            Block::Paragraph { html_inline, .. } => {
+                assert_eq!(html_inline, &format!("Đoạn {nfc_e}"));
+            }
+            other => panic!("unexpected block: {other:?}"),
+        }
+        match &ir.chapters[0].blocks[1] {
+            Block::Table { headers, rows } => {
+                assert_eq!(headers[0], format!("Cột {nfc_e}"));
+                assert_eq!(rows[0][0], format!("Ô {nfc_e}"));
+            }
+            other => panic!("unexpected block: {other:?}"),
+        }
     }
 }

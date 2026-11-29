@@ -265,12 +265,27 @@ mod tests {
             .map(|u| u.unit_index)
             .collect();
         assert_eq!(pending, vec![3, 4]);
-        assert_eq!(
-            reopened
-                .get_flagged_units("book_sha")
-                .expect("flagged")
-                .len(),
-            1
-        );
+        let flagged = reopened.get_flagged_units("book_sha").expect("flagged");
+        assert_eq!(flagged.len(), 1);
+        assert_eq!(flagged[0].unit_index, 2);
+        assert!((flagged[0].diff_ratio - 0.22).abs() < 1e-9);
+        assert_eq!(flagged[0].flagged_ids, vec!["p_3".to_string()]);
+
+        // Resume: init lại không được ghi đè unit đã xong (INSERT OR IGNORE).
+        let sources: Vec<(u32, String)> = (0..5).map(|i| (i, format!("Cụm {i}"))).collect();
+        reopened
+            .init_units("book_sha", UnitType::EpubChunk, &sources)
+            .expect("re-init");
+        let all = reopened.get_all_units_ordered("book_sha").expect("all");
+        assert_eq!(all.len(), 5);
+        assert_eq!(all[0].status, UnitStatus::Done);
+        assert_eq!(all[0].output_text.as_deref(), Some("Out 0"));
+
+        // delete_job phải cascade xóa sạch unit_checkpoints.
+        reopened.delete_job("book_sha").expect("delete job");
+        assert!(reopened
+            .get_all_units_ordered("book_sha")
+            .expect("all after delete")
+            .is_empty());
     }
 }

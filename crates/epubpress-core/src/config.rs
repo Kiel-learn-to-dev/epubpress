@@ -114,6 +114,12 @@ mod tests {
         let cfg_path = dir.path().join("nested").join("config.json");
         let initial = load_config_or_default(&cfg_path).expect("load default");
         assert_eq!(initial.flm_base_url, "http://localhost:52625/v1");
+        let r = &initial.recook_rules;
+        assert!(r.strip_legacy_css);
+        assert!(r.remove_repeated_headers_footers);
+        assert!(r.reflow_hard_line_breaks);
+        assert!(r.filter_junk_images);
+        assert!(r.convert_images_grayscale);
 
         let mut custom = initial;
         custom.mode = PipelineMode::RecookAi;

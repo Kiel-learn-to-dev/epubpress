@@ -103,4 +103,33 @@ mod tests {
             .expect("query journal_mode");
         assert_eq!(mode.to_lowercase(), "wal");
     }
+
+    #[test]
+    fn db_creates_both_tables_with_full_columns_and_foreign_keys() {
+        let db = CheckpointDb::open_in_memory().expect("open");
+        let conn = db.lock_conn();
+        let tables: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+            .expect("prepare")
+            .query_map([], |r| r.get(0))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("rows");
+        assert_eq!(tables, vec!["jobs", "unit_checkpoints"]);
+
+        let col_count = |table: &str| -> usize {
+            conn.prepare(&format!("PRAGMA table_info({table})"))
+                .expect("prepare")
+                .query_map([], |_| Ok(()))
+                .expect("query")
+                .count()
+        };
+        assert_eq!(col_count("jobs"), 14);
+        assert_eq!(col_count("unit_checkpoints"), 9);
+
+        let fk: i64 = conn
+            .query_row("PRAGMA foreign_keys;", [], |r| r.get(0))
+            .expect("fk pragma");
+        assert_eq!(fk, 1);
+    }
 }

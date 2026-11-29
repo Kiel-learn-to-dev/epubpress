@@ -216,9 +216,16 @@ mod tests {
             .expect("status");
         db.update_job_progress("hash_001", 5, 1).expect("progress");
         let loaded = db.get_job("hash_001").expect("get").expect("some");
+        assert_eq!(loaded.status, JobStatus::Running);
         assert_eq!(loaded.done_units, 5);
         assert_eq!(loaded.flagged_units, 1);
+        assert_eq!(loaded.file_name, job.file_name);
+        assert_eq!(loaded.total_units, 10);
+        let all = db.list_jobs().expect("list");
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].file_hash, "hash_001");
         db.delete_job("hash_001").expect("delete");
+        assert!(db.list_jobs().expect("list").is_empty());
         assert!(db.get_job("hash_001").expect("get").is_none());
     }
 }
