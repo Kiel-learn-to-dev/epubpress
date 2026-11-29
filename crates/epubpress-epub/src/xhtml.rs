@@ -1,6 +1,39 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use epubpress_core::{escape_xml, Block, BookIR, Chapter};
+
+use crate::toc_builder::TocEntry;
+
+pub fn render_toc_page_xhtml(book_title: &str, entries: &[TocEntry]) -> String {
+    let items: String = entries
+        .iter()
+        .map(|e| {
+            format!(
+                "    <li><a href=\"{}\">{}</a></li>\n",
+                e.href,
+                escape_xml(&e.title)
+            )
+        })
+        .collect();
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="vi" lang="vi">
+<head>
+  <title>Mục lục — {title}</title>
+  <link rel="stylesheet" type="text/css" href="style.css"/>
+</head>
+<body>
+  <h1>Mục lục</h1>
+  <ol>
+{items}  </ol>
+</body>
+</html>"#,
+        title = escape_xml(book_title),
+    )
+}
 
 pub fn render_cover_xhtml(cover_href: &str, title: &str) -> String {
     format!(
@@ -50,10 +83,32 @@ pub fn render_titlepage_xhtml(ir: &BookIR) -> String {
     )
 }
 
+static NOTEREF_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r##"<a epub:type="noteref" href="#?([^"]*)">(.*?)</a>"##).expect("valid NOTEREF_RE")
+});
+
+/// Trỏ noteref về `endnotes.xhtml#id` (pop-up footnote EPUB 3); noteref mồ côi bị gỡ link, giữ chữ.
+fn link_noterefs(html: &str, footnote_ids: &HashSet<String>) -> String {
+    NOTEREF_RE
+        .replace_all(html, |c: &regex::Captures<'_>| {
+            let id = c[1].rsplit('#').next().unwrap_or("");
+            if footnote_ids.contains(id) {
+                format!(
+                    r##"<a epub:type="noteref" href="endnotes.xhtml#{id}">{}</a>"##,
+                    &c[2]
+                )
+            } else {
+                c[2].to_string()
+            }
+        })
+        .into_owned()
+}
+
 pub fn render_chapter_xhtml(
     ch: &Chapter,
     lang: &str,
     asset_hrefs: &HashMap<String, String>,
+    footnote_ids: &HashSet<String>,
 ) -> String {
     let mut body = String::new();
     for block in &ch.blocks {
@@ -66,7 +121,10 @@ pub fn render_chapter_xhtml(
                 ));
             }
             Block::Paragraph { id, html_inline } => {
-                body.push_str(&format!("  <p id=\"{id}\">{html_inline}</p>\n"));
+                body.push_str(&format!(
+                    "  <p id=\"{id}\">{}</p>\n",
+                    link_noterefs(html_inline, footnote_ids)
+                ));
             }
             Block::Blockquote { paragraphs } => {
                 body.push_str("  <blockquote>\n");

@@ -36,12 +36,30 @@ mod tests {
 
     #[test]
     fn theme_css_enforces_kindle_rules() {
+        let px_font = regex::Regex::new(r"font-size:\s*[\d.]+px").unwrap();
         for theme in [ThemeId::Vintage, ThemeId::EditorialNyt, ThemeId::Academic] {
             let css = build_stylesheet(theme, true, "");
             assert!(css.contains("line-height: 1.45"));
             assert!(css.contains("margin: 0 2%"));
             assert!(!css.contains("font-size: 16px"));
             assert!(!css.contains("background-color:"));
+            assert!(!css.contains("pt;") && !css.contains("pt }"), "cấm pt");
+            assert!(!px_font.is_match(&css), "cấm px cho font-size");
+            assert!(css.contains("p { text-indent: 1.35em; margin: 0;"));
+            assert!(css.contains("@page { margin: 2% 3%; }"));
+            let body = css
+                .split("body {")
+                .nth(1)
+                .unwrap()
+                .split('}')
+                .next()
+                .unwrap();
+            assert!(!body.contains("color:"), "không ép color trên body");
         }
+        let with = build_stylesheet(ThemeId::Vintage, true, "");
+        let without = build_stylesheet(ThemeId::Vintage, false, "");
+        assert!(with.contains("::first-letter") && !without.contains("::first-letter"));
+        assert!(!build_stylesheet(ThemeId::Academic, true, "").contains("::first-letter"));
+        {}
     }
 }

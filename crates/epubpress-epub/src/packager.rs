@@ -14,11 +14,13 @@ use crate::theme::build_stylesheet;
 use crate::toc_builder::{render_nav_xhtml, render_toc_ncx, TocEntry};
 use crate::xhtml::{
     render_chapter_xhtml, render_cover_xhtml, render_endnotes_xhtml, render_titlepage_xhtml,
+    render_toc_page_xhtml,
 };
 
 pub struct PackageOptions {
     pub theme: ThemeId,
     pub enable_drop_cap: bool,
+    pub include_inline_toc_page: bool,
     pub font_files: Vec<(String, Vec<u8>)>,
 }
 
@@ -89,9 +91,11 @@ pub fn package_and_validate_epub(
             } else {
                 "normal"
             };
-            font_faces_css.push_str(&format!(
-                "@font-face {{ font-family: \"EpubBody\"; src: url(\"{href}\"); font-weight: {weight}; font-style: {style}; }}\n"
-            ));
+            for family in ["EpubBody", "EpubHeading", "EpubCaption"] {
+                font_faces_css.push_str(&format!(
+                    "@font-face {{ font-family: \"{family}\"; src: url(\"{href}\"); font-weight: {weight}; font-style: {style}; }}\n"
+                ));
+            }
         }
 
         // Stylesheet
@@ -130,6 +134,16 @@ pub fn package_and_validate_epub(
         );
         spine.push_str("    <itemref idref=\"titlepage\"/>\n");
 
+        // Trang mục lục nội dòng (tùy chọn)
+        if opts.include_inline_toc_page {
+            zip.start_file("OEBPS/toc_page.xhtml", deflated)?;
+            zip.write_all(render_toc_page_xhtml(&ir.metadata.title, toc).as_bytes())?;
+            manifest.push_str(
+                "    <item id=\"toc_page\" href=\"toc_page.xhtml\" media-type=\"application/xhtml+xml\"/>\n",
+            );
+            spine.push_str("    <itemref idref=\"toc_page\"/>\n");
+        }
+
         // Content images (bỏ qua ảnh bị excluded, khớp đúng đuôi png/jpg)
         let mut asset_hrefs: HashMap<String, String> = HashMap::new();
         for asset in ir.assets.iter().filter(|a| !a.excluded) {
@@ -154,11 +168,13 @@ pub fn package_and_validate_epub(
         } else {
             &ir.metadata.language
         };
+        let footnote_ids: std::collections::HashSet<String> =
+            ir.footnotes.iter().map(|f| f.id.clone()).collect();
         for (i, ch) in ir.chapters.iter().enumerate() {
             let idx = i + 1;
             let href = format!("chapter_{idx:02}.xhtml");
             zip.start_file(format!("OEBPS/{href}"), deflated)?;
-            zip.write_all(render_chapter_xhtml(ch, lang, &asset_hrefs).as_bytes())?;
+            zip.write_all(render_chapter_xhtml(ch, lang, &asset_hrefs, &footnote_ids).as_bytes())?;
             manifest.push_str(&format!(
                 "    <item id=\"ch_{idx:02}\" href=\"{href}\" media-type=\"application/xhtml+xml\"/>\n"
             ));
@@ -202,7 +218,7 @@ pub fn package_and_validate_epub(
     <dc:identifier id="uid">{uid}</dc:identifier>
     <dc:title>{title}</dc:title>
     <dc:language>{lang}</dc:language>
-    <meta property="dcterms:modified">2026-11-29T00:00:00Z</meta>
+{creators}    <meta property="dcterms:modified">{modified}</meta>
 {cover_meta}  </metadata>
   <manifest>
 {manifest}  </manifest>
@@ -210,15 +226,60 @@ pub fn package_and_validate_epub(
 {spine}  </spine>
 </package>"#,
             title = escape_xml(&ir.metadata.title),
+            creators = ir
+                .metadata
+                .authors
+                .iter()
+                .map(|a| format!("    <dc:creator>{}</dc:creator>\n", escape_xml(a)))
+                .collect::<String>(),
+            modified = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ"),
         );
         zip.start_file("OEBPS/content.opf", deflated)?;
         zip.write_all(opf.as_bytes())?;
         zip.finish()?;
     }
 
-    validate_epub_archive(&tmp_path)?;
+    let verdict = validate_epub_archive(&tmp_path).and_then(|()| run_epubveri(&tmp_path));
+    if let Err(e) = verdict {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    if output_path.exists() {
+        fs::remove_file(output_path)?;
+    }
     fs::rename(&tmp_path, output_path)?;
     Ok(())
+}
+
+/// Chạy `epubveri` (Rust thuần, không cần JVM); trả lỗi nếu có ERROR/FATAL.
+pub fn run_epubveri(path: &Path) -> Result<(), EpubError> {
+    let report = epubveri::validate_path(path)?;
+    if report.is_valid() {
+        return Ok(());
+    }
+    let details: Vec<String> = report
+        .messages
+        .iter()
+        .filter(|m| {
+            matches!(
+                m.severity.as_str().to_uppercase().as_str(),
+                "ERROR" | "FATAL"
+            )
+        })
+        .take(10)
+        .map(|m| {
+            format!(
+                "{}: {} [{}]",
+                m.id,
+                m.text,
+                m.location.as_deref().unwrap_or("-")
+            )
+        })
+        .collect();
+    if details.is_empty() {
+        return Err(EpubError::ValidationFailed(report.render_summary()));
+    }
+    Err(EpubError::ValidationFailed(details.join(" | ")))
 }
 
 /// Kiểm chuẩn cấu trúc EPUB 3: mimetype Stored đứng đầu, có container.xml, content.opf, nav.xhtml, toc.ncx.
@@ -302,7 +363,12 @@ mod tests {
         };
 
         run_recook_pipeline(&mut ir, &RecookRules::default());
-        ensure_cover_image(&mut ir).unwrap();
+        let font = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../app/assets/fonts/crimson-pro/Bold.ttf"),
+        )
+        .unwrap();
+        ensure_cover_image(&mut ir, &font).unwrap();
         let toc = build_smart_toc_l1_l2(&mut ir);
 
         let dir = tempdir().unwrap();
@@ -313,6 +379,7 @@ mod tests {
             &PackageOptions {
                 theme: ThemeId::Vintage,
                 enable_drop_cap: true,
+                include_inline_toc_page: true,
                 font_files: vec![],
             },
             &out,

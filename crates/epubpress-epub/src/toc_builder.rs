@@ -1,4 +1,4 @@
-use std::sync::LazyLock;
+﻿use std::sync::LazyLock;
 
 use epubpress_core::{escape_xml, strip_html_tags, Block, BookIR, Chapter};
 use regex::Regex;
@@ -34,7 +34,7 @@ pub fn build_smart_toc_l1_l2(ir: &mut BookIR) -> Vec<TocEntry> {
 
         for block in single.blocks {
             let detected_title = match &block {
-                Block::Heading { level, text, .. } if *level <= 2 => Some(text.clone()),
+                Block::Heading { level, text, .. } if *level <= 3 => Some(text.clone()),
                 Block::Paragraph { html_inline, .. } => {
                     let plain = strip_html_tags(html_inline);
                     let trimmed = plain.trim();

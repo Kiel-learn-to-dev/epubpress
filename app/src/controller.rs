@@ -67,6 +67,27 @@ impl QueueState {
     }
 }
 
+const DEFAULT_COVER_FONT: &[u8] = include_bytes!("../assets/fonts/crimson-pro/Bold.ttf");
+
+/// Bộ Static TTF mặc định (Crimson Pro) nhúng vào EPUB, đã qua Font Gate 146 dấu khi đóng gói.
+fn default_font_files() -> Vec<(String, Vec<u8>)> {
+    vec![
+        (
+            "Medium.ttf".into(),
+            include_bytes!("../assets/fonts/crimson-pro/Medium.ttf").to_vec(),
+        ),
+        (
+            "MediumItalic.ttf".into(),
+            include_bytes!("../assets/fonts/crimson-pro/MediumItalic.ttf").to_vec(),
+        ),
+        ("Bold.ttf".into(), DEFAULT_COVER_FONT.to_vec()),
+        (
+            "BoldItalic.ttf".into(),
+            include_bytes!("../assets/fonts/crimson-pro/BoldItalic.ttf").to_vec(),
+        ),
+    ]
+}
+
 pub fn run_fast_recook_file(
     input_path: &Path,
     output_dir: &Path,
@@ -75,7 +96,7 @@ pub fn run_fast_recook_file(
 ) -> Result<PathBuf, String> {
     let (_fmt, mut ir) = ingest_file(input_path).map_err(|e| e.to_string())?;
     run_recook_pipeline(&mut ir, rules);
-    ensure_cover_image(&mut ir).map_err(|e| e.to_string())?;
+    ensure_cover_image(&mut ir, DEFAULT_COVER_FONT).map_err(|e| e.to_string())?;
     let toc = build_smart_toc_l1_l2(&mut ir);
 
     let stem = input_path
@@ -89,7 +110,8 @@ pub fn run_fast_recook_file(
         &PackageOptions {
             theme,
             enable_drop_cap: rules.enable_drop_cap,
-            font_files: Vec::new(),
+            include_inline_toc_page: false,
+            font_files: default_font_files(),
         },
         &out_path,
     )
