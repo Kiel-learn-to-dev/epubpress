@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Btn } from "widgets.slint";
 import { QueueItem, QueuePanel } from "queue_panel.slint";
 import { DiffRow, ImageRow, PreviewPanel, TocRow } from "preview_panel.slint";
 import { PresetsPanel } from "presets_panel.slint";
@@ -7,11 +8,12 @@ export { QueueItem, TocRow, ImageRow, DiffRow }
 
 export component MainWindow inherits Window {
     title: "EpubPress — Chuẩn hóa sách cho Boox Savi 6S";
-    preferred-width: 1200px;
-    preferred-height: 760px;
-    min-width: 1024px;
-    min-height: 680px;
+    preferred-width: 1360px;
+    preferred-height: 820px;
+    min-width: 1100px;
+    min-height: 700px;
     background: Theme.bg-canvas;
+    default-font-family: Theme.font-ui;
 
     in property <[QueueItem]> queue-items;
     in-out property <int> selected-queue-index: -1;
@@ -47,12 +49,60 @@ export component MainWindow inherits Window {
     callback refresh-flm-models();
     callback toggle-lan-server(bool);
 
+    VerticalLayout {
+        // Thanh tiêu đề
+        Rectangle {
+            height: 56px;
+            background: Theme.bg-panel;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border-subtle; }
+            HorizontalLayout {
+                padding-left: Theme.space-xl;
+                padding-right: Theme.space-xl;
+                spacing: Theme.space-md;
+                Text {
+                    text: "EpubPress";
+                    font-family: Theme.font-page;
+                    font-size: 20px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "Chuẩn hóa sách cho e-reader";
+                    font-family: Theme.font-ui;
+                    font-size: Theme.fs-small + 1px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    width: 210px;
+                    height: 28px;
+                    y: 14px;
+                    border-radius: 14px;
+                    background: Theme.accent-soft;
+                    Text {
+                        text: "Boox Savi 6S · 758×1024";
+                        font-family: Theme.font-ui;
+                        font-size: Theme.fs-small;
+                        font-weight: 700;
+                        color: Theme.accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
     HorizontalLayout {
-        padding: Theme.space-md;
-        spacing: Theme.space-md;
+        padding: Theme.space-lg;
+        spacing: Theme.space-lg;
+        vertical-stretch: 1;
 
         QueuePanel {
-            horizontal-stretch: 28;
+            min-width: 280px;
+            max-width: 320px;
+            horizontal-stretch: 24;
             items: root.queue-items;
             selected-index <=> root.selected-queue-index;
             add-files-clicked => { root.add-files-clicked(); }
@@ -63,7 +113,8 @@ export component MainWindow inherits Window {
         }
 
         PreviewPanel {
-            horizontal-stretch: 44;
+            horizontal-stretch: 50;
+            min-width: 420px;
             preview-title: root.preview-title;
             preview-body: root.preview-body;
             toc-rows: root.toc-rows;
@@ -72,7 +123,9 @@ export component MainWindow inherits Window {
         }
 
         PresetsPanel {
-            horizontal-stretch: 28;
+            min-width: 320px;
+            max-width: 380px;
+            horizontal-stretch: 26;
             selected-mode <=> root.selected-mode;
             selected-theme <=> root.selected-theme;
             flm-models: root.flm-models;
@@ -93,5 +146,6 @@ export component MainWindow inherits Window {
             refresh-flm-models => { root.refresh-flm-models(); }
             toggle-lan-server(on) => { root.toggle-lan-server(on); }
         }
+    }
     }
 }

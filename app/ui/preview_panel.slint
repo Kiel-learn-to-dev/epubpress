@@ -1,5 +1,6 @@
-import { Button, CheckBox, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Btn, Check, TabItem, EmptyState } from "widgets.slint";
 
 export struct TocRow {
     id: string,
@@ -33,120 +34,224 @@ export component PreviewPanel inherits Rectangle {
     callback resolve-diff(int, bool); // true = dùng bản AI, false = giữ bản gốc
 
     background: Theme.bg-panel;
-    border-radius: Theme.radius-md;
+    border-radius: Theme.radius-lg;
     border-width: 1px;
     border-color: Theme.border-subtle;
 
     VerticalLayout {
-        padding: Theme.space-md;
-        spacing: Theme.space-sm;
+        padding: Theme.space-lg;
+        spacing: Theme.space-md;
 
-        HorizontalLayout {
-            spacing: 6px;
-            Button { text: "Xem 3:4"; clicked => { root.active-tab = 0; } }
-            Button { text: "Mục lục (TOC)"; clicked => { root.active-tab = 1; } }
-            Button { text: "Duyệt Ảnh"; clicked => { root.active-tab = 2; } }
-            Button { text: "Cờ vàng (Diff)"; clicked => { root.active-tab = 3; } }
+        // Thanh tab phân đoạn
+        Rectangle {
+            height: 44px;
+            border-radius: 11px;
+            background: Theme.bg-canvas;
+            HorizontalLayout {
+                padding: 4px;
+                spacing: 4px;
+                TabItem { text: "Xem 3:4"; active: root.active-tab == 0; clicked => { root.active-tab = 0; } }
+                TabItem { text: "Mục lục"; active: root.active-tab == 1; badge: 0; clicked => { root.active-tab = 1; } }
+                TabItem { text: "Duyệt ảnh"; active: root.active-tab == 2; clicked => { root.active-tab = 2; } }
+                TabItem { text: "Cờ vàng"; active: root.active-tab == 3; badge: root.diff-rows.length; clicked => { root.active-tab = 3; } }
+            }
         }
 
-        // Tab 0: Xem trang 3:4 dọc (758:1024) + dòng thử dấu kép tiếng Việt
+        // Tab 0: trang 3:4 dọc (758:1024)
         if root.active-tab == 0: VerticalLayout {
             vertical-stretch: 1;
-            spacing: 8px;
+            spacing: Theme.space-md;
+
             Rectangle {
                 background: Theme.warning-bg;
-                border-radius: 6px;
-                height: 36px;
+                border-radius: Theme.radius-sm;
+                height: 40px;
                 Text {
-                    text: "Thử dấu kép 212 PPI: Ế Ề Ể Ễ Ệ Ắ Ằ Ẳ Ẵ Ặ Ớ Ờ Ở Ỡ Ợ Ứ Ừ Ử Ữ Ự";
-                    font-size: 12px;
-                    font-weight: 600;
-                    color: Theme.text-primary;
+                    text: "Thử dấu kép 212 PPI:  Ế Ề Ể Ễ Ệ Ắ Ằ Ẳ Ẵ Ặ Ớ Ờ Ở Ỡ Ợ Ứ Ừ Ử Ữ Ự";
+                    font-family: Theme.font-page;
+                    font-size: 13px;
+                    color: Theme.warning-fg;
                     horizontal-alignment: center;
                     vertical-alignment: center;
+                    overflow: elide;
                 }
             }
+
+            // "Mặt bàn" chứa trang giấy tỉ lệ 758:1024
             Rectangle {
                 vertical-stretch: 1;
-                background: #FBFBF8;
-                border-width: 1px;
-                border-color: Theme.border-subtle;
-                border-radius: 6px;
-                ScrollView {
-                    VerticalLayout {
-                        padding: 20px;
-                        spacing: 10px;
-                        Text {
-                            text: root.preview-title;
-                            font-size: 18px;
-                            font-weight: 700;
-                            color: Theme.text-primary;
-                            wrap: word-wrap;
-                        }
-                        Text {
-                            text: root.preview-body;
-                            font-size: 14px;
-                            color: Theme.text-primary;
-                            wrap: word-wrap;
+                background: Theme.bg-canvas;
+                border-radius: Theme.radius-md;
+                clip: true;
+
+                page := Rectangle {
+                    height: min(parent.height - 32px, (parent.width - 32px) * 1024 / 758);
+                    width: self.height * 758 / 1024;
+                    x: (parent.width - self.width) / 2;
+                    y: 16px;
+                    background: #FDFCF8;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: Theme.border-strong;
+
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 28px;
+                            spacing: 14px;
+                            Text {
+                                text: root.preview-title;
+                                font-family: Theme.font-page;
+                                font-size: 20px;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: root.preview-body;
+                                font-family: Theme.font-page;
+                                font-size: 14px;
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Tab 1: TOC Editor + AI đề xuất mục lục (Lớp 3A / 3B)
+        // Tab 1: Mục lục + AI đề xuất
         if root.active-tab == 1: VerticalLayout {
             vertical-stretch: 1;
-            spacing: 8px;
+            spacing: Theme.space-md;
             HorizontalLayout {
-                spacing: 6px;
-                Button { text: "AI đề xuất TOC (Lớp 3A)"; clicked => { root.request-ai-toc(0); } }
-                Button { text: "AI tự chia chương (Lớp 3B)"; clicked => { root.request-ai-toc(1); } }
+                spacing: Theme.space-sm;
+                Btn { text: "AI đề xuất mục lục (3A)"; clicked => { root.request-ai-toc(0); } }
+                Btn { text: "AI tự chia chương (3B)"; clicked => { root.request-ai-toc(1); } }
             }
-            ScrollView {
+            if root.toc-rows.length == 0: EmptyState {
+                vertical-stretch: 1;
+                title: "Chưa có mục lục";
+                hint: "Chọn một cuốn sách trong hàng đợi để xem mục lục.";
+            }
+            if root.toc-rows.length > 0: ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
-                    spacing: 4px;
-                    for row in root.toc-rows: Text {
-                        text: (row.ai_suggested ? "[AI] " : "• ") + row.title;
-                        font-size: 13px;
-                        color: Theme.text-primary;
+                    spacing: 2px;
+                    for row in root.toc-rows: Rectangle {
+                        height: 38px;
+                        border-radius: Theme.radius-sm;
+                        background: toc-ta.has-hover ? Theme.bg-subtle : transparent;
+                        toc-ta := TouchArea { }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 8px;
+                            Text {
+                                text: row.title;
+                                font-family: Theme.font-ui;
+                                font-size: Theme.fs-small + 1px;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if row.ai_suggested: Rectangle {
+                                width: 28px;
+                                height: 18px;
+                                y: 10px;
+                                border-radius: 9px;
+                                background: Theme.accent-soft;
+                                Text {
+                                    text: "AI";
+                                    font-family: Theme.font-ui;
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    color: Theme.accent;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Tab 2: Duyệt Ảnh (bỏ tick ảnh vỡ/rác từ PDF cũ)
-        if root.active-tab == 2: ScrollView {
+        // Tab 2: Duyệt ảnh
+        if root.active-tab == 2: VerticalLayout {
             vertical-stretch: 1;
-            VerticalLayout {
-                spacing: 6px;
-                for img[idx] in root.image-rows: CheckBox {
-                    text: img.label + (img.excluded ? " (Đã loại)" : " (Giữ lại)");
-                    checked: !img.excluded;
-                    toggled => { root.toggle-image-excluded(idx, !self.checked); }
+            spacing: Theme.space-sm;
+            Text {
+                text: "Bỏ tick những ảnh vỡ / rác (ví dụ từ PDF cũ) để loại khỏi bản xuất.";
+                font-family: Theme.font-ui;
+                font-size: Theme.fs-small;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+            if root.image-rows.length == 0: EmptyState {
+                vertical-stretch: 1;
+                title: "Không có ảnh";
+                hint: "Sách đang chọn không chứa ảnh, hoặc chưa chọn sách.";
+            }
+            if root.image-rows.length > 0: ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 2px;
+                    for img[idx] in root.image-rows: Check {
+                        label: img.label + (img.excluded ? " — đã loại" : "");
+                        checked: !img.excluded;
+                        toggled => { root.toggle-image-excluded(idx, !self.checked); }
+                    }
                 }
             }
         }
 
-        // Tab 3: Duyệt cờ vàng (Diff > 15%)
-        if root.active-tab == 3: ScrollView {
+        // Tab 3: Cờ vàng (diff > 15%)
+        if root.active-tab == 3: VerticalLayout {
             vertical-stretch: 1;
-            VerticalLayout {
-                spacing: 8px;
-                for d[idx] in root.diff-rows: Rectangle {
-                    background: Theme.warning-bg;
-                    border-radius: 6px;
-                    VerticalLayout {
-                        padding: 8px;
-                        spacing: 4px;
-                        Text { text: d.p_id + " · Lệch " + d.diff_percent + "%"; font-weight: 700; color: Theme.warning-fg; }
-                        Text { text: "Gốc: " + d.original_text; wrap: word-wrap; color: Theme.text-primary; }
-                        Text { text: "AI:  " + d.ai_text; wrap: word-wrap; color: Theme.accent; }
-                        HorizontalLayout {
+            if root.diff-rows.length == 0: EmptyState {
+                vertical-stretch: 1;
+                title: "Không có đoạn nào bị lệch";
+                hint: "Các đoạn AI sửa lệch hơn 15% so với bản gốc sẽ hiện ở đây để bạn duyệt.";
+            }
+            if root.diff-rows.length > 0: ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: Theme.space-md;
+                    for d[idx] in root.diff-rows: Rectangle {
+                        background: Theme.bg-subtle;
+                        border-radius: Theme.radius-md;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
+                        VerticalLayout {
+                            padding: Theme.space-md;
                             spacing: 6px;
-                            Button { text: "Giữ bản gốc"; clicked => { root.resolve-diff(idx, false); } }
-                            Button { text: "Dùng bản AI"; clicked => { root.resolve-diff(idx, true); } }
+                            Text {
+                                text: d.p_id + " · lệch " + d.diff_percent + "%";
+                                font-family: Theme.font-ui;
+                                font-size: Theme.fs-small;
+                                font-weight: 700;
+                                color: Theme.warning-fg;
+                            }
+                            Text {
+                                text: "Gốc: " + d.original_text;
+                                font-family: Theme.font-page;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                                color: Theme.text-primary;
+                            }
+                            Text {
+                                text: "AI: " + d.ai_text;
+                                font-family: Theme.font-page;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                                color: Theme.accent;
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.space-sm;
+                                Btn { text: "Giữ bản gốc"; clicked => { root.resolve-diff(idx, false); } }
+                                Btn { text: "Dùng bản AI"; kind: 1; clicked => { root.resolve-diff(idx, true); } }
+                            }
                         }
                     }
                 }

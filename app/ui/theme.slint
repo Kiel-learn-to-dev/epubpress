@@ -1,19 +1,45 @@
-export global Theme {
-    out property <color> bg-canvas: #F6F5F1;
-    out property <color> bg-panel: #FFFFFF;
-    out property <color> bg-subtle: #EFECE4;
-    out property <color> border-subtle: #DDD8CC;
-    out property <color> text-primary: #1A1A18;
-    out property <color> text-muted: #5F5D56;
-    out property <color> accent: #2254B8;
-    out property <color> accent-text: #FFFFFF;
-    out property <color> warning-bg: #FFF7D6;
-    out property <color> warning-fg: #8A5A00;
-    out property <color> danger-bg: #FEECEC;
-    out property <color> danger-fg: #B42318;
+import "../assets/fonts/be-vietnam-pro/Medium.ttf";
+import "../assets/fonts/be-vietnam-pro/Bold.ttf";
+import "../assets/fonts/literata/Medium.ttf";
 
+// Design tokens — "Paper & Ink": nền giấy ấm, chữ mực, một màu nhấn chàm.
+// Mọi widget đều tự vẽ (không dùng std-widgets) nên giao diện không phụ thuộc
+// chế độ sáng/tối của Windows.
+export global Theme {
+    out property <string> font-ui: "Be Vietnam Pro";
+    out property <string> font-page: "Literata";
+
+    out property <color> bg-canvas: #F3F1EC;
+    out property <color> bg-panel: #FFFFFF;
+    out property <color> bg-subtle: #F7F5F0;
+    out property <color> bg-hover: #EEEBE3;
+    out property <color> border-subtle: #E2DED3;
+    out property <color> border-strong: #C9C4B6;
+    out property <color> text-primary: #1C1B18;
+    out property <color> text-secondary: #4A4840;
+    out property <color> text-muted: #6B6860;
+    out property <color> accent: #2F4A9E;
+    out property <color> accent-hover: #253B80;
+    out property <color> accent-soft: #E6EBF8;
+    out property <color> accent-text: #FFFFFF;
+    out property <color> success-fg: #1D6B43;
+    out property <color> success-bg: #E3F3EA;
+    out property <color> warning-bg: #FFF4D1;
+    out property <color> warning-fg: #7A4F00;
+    out property <color> danger-bg: #FDE9E7;
+    out property <color> danger-fg: #A32418;
+
+    out property <length> space-xs: 4px;
     out property <length> space-sm: 8px;
     out property <length> space-md: 12px;
     out property <length> space-lg: 16px;
-    out property <length> radius-md: 8px;
+    out property <length> space-xl: 24px;
+    out property <length> radius-sm: 6px;
+    out property <length> radius-md: 10px;
+    out property <length> radius-lg: 14px;
+    out property <duration> t-fast: 150ms;
+
+    out property <length> fs-title: 15px;
+    out property <length> fs-body: 14px;
+    out property <length> fs-small: 12px;
 }

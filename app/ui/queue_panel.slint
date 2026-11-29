@@ -1,5 +1,6 @@
-import { Button, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Btn, SectionLabel, EmptyState } from "widgets.slint";
 
 export struct QueueItem {
     id: string,
@@ -21,67 +22,127 @@ export component QueuePanel inherits Rectangle {
     callback remove-item(int);
 
     background: Theme.bg-panel;
-    border-radius: Theme.radius-md;
+    border-radius: Theme.radius-lg;
     border-width: 1px;
     border-color: Theme.border-subtle;
 
     VerticalLayout {
-        padding: Theme.space-md;
-        spacing: Theme.space-sm;
+        padding: Theme.space-lg;
+        spacing: Theme.space-md;
 
-        Text {
-            text: "1. Hàng đợi xử lý";
-            font-size: 15px;
-            font-weight: 700;
-            color: Theme.text-primary;
+        HorizontalLayout {
+            Text {
+                text: "Hàng đợi";
+                font-family: Theme.font-ui;
+                font-size: Theme.fs-title;
+                font-weight: 700;
+                color: Theme.text-primary;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.items.length + " sách";
+                font-family: Theme.font-ui;
+                font-size: Theme.fs-small;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
         }
 
-        Button {
-            text: "+ Thêm sách (EPUB, MOBI, DOCX, FB2, MD...)";
+        Btn {
+            text: "+ Thêm sách";
+            kind: 1;
             clicked => { root.add-files-clicked(); }
+        }
+        Text {
+            text: "EPUB, MOBI, AZW3, FB2, DOCX, MD, PDF, CBZ";
+            font-family: Theme.font-ui;
+            font-size: 11px;
+            color: Theme.text-muted;
+            overflow: elide;
         }
 
         HorizontalLayout {
-            spacing: 6px;
-            Button { text: "Chạy"; clicked => { root.run-clicked(); } }
-            Button { text: "Tạm dừng"; clicked => { root.pause-clicked(); } }
-            Button { text: "Tiếp tục"; clicked => { root.resume-clicked(); } }
+            spacing: Theme.space-sm;
+            Btn { text: "Chạy"; enabled: root.items.length > 0; clicked => { root.run-clicked(); } }
+            Btn { text: "Dừng"; enabled: root.items.length > 0; clicked => { root.pause-clicked(); } }
+            Btn { text: "Tiếp"; enabled: root.items.length > 0; clicked => { root.resume-clicked(); } }
         }
 
-        ScrollView {
+        Rectangle {
+            height: 1px;
+            background: Theme.border-subtle;
+        }
+
+        if root.items.length == 0: EmptyState {
+            vertical-stretch: 1;
+            title: "Chưa có sách nào";
+            hint: "Bấm “Thêm sách” để đưa file vào hàng đợi, sau đó bấm Chạy để chuẩn hóa.";
+        }
+
+        if root.items.length > 0: ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: 6px;
+                spacing: Theme.space-sm;
                 for item[idx] in root.items: Rectangle {
-                    background: idx == root.selected-index ? Theme.bg-subtle : Theme.bg-panel;
+                    background: idx == root.selected-index ? Theme.accent-soft
+                        : (ta.has-hover ? Theme.bg-subtle : Theme.bg-panel);
                     border-width: 1px;
-                    border-color: Theme.border-subtle;
-                    border-radius: 6px;
-                    height: 68px;
+                    border-color: idx == root.selected-index ? Theme.accent : Theme.border-subtle;
+                    border-radius: Theme.radius-md;
+                    height: 76px;
+                    animate background { duration: Theme.t-fast; }
 
-                    TouchArea {
+                    ta := TouchArea {
+                        mouse-cursor: pointer;
                         clicked => { root.select-item(idx); }
                     }
 
                     VerticalLayout {
-                        padding: 8px;
-                        spacing: 4px;
+                        padding: 10px;
+                        spacing: 6px;
 
                         HorizontalLayout {
-                            spacing: 6px;
-                            Text {
-                                text: "[" + item.format_badge + "]";
-                                font-size: 11px;
-                                font-weight: 700;
-                                color: Theme.accent;
+                            spacing: 8px;
+                            Rectangle {
+                                width: 44px;
+                                height: 20px;
+                                border-radius: 4px;
+                                background: Theme.accent;
+                                Text {
+                                    text: item.format_badge;
+                                    font-family: Theme.font-ui;
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    color: Theme.accent-text;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
                             }
                             Text {
                                 text: item.file_name;
-                                font-size: 12px;
-                                font-weight: 600;
+                                font-family: Theme.font-ui;
+                                font-size: Theme.fs-small + 1px;
+                                font-weight: 700;
                                 color: Theme.text-primary;
                                 overflow: elide;
                                 horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        // Thanh tiến độ
+                        Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.bg-hover;
+                            Rectangle {
+                                x: 0px;
+                                width: parent.width * clamp(item.progress_percent, 0, 100) / 100;
+                                border-radius: 3px;
+                                background: item.progress_percent >= 100 ? Theme.success-fg : Theme.accent;
+                                animate width { duration: 250ms; }
                             }
                         }
 
@@ -89,14 +150,26 @@ export component QueuePanel inherits Rectangle {
                             spacing: 8px;
                             Text {
                                 text: item.status_label + " · " + item.progress_percent + "%";
+                                font-family: Theme.font-ui;
                                 font-size: 11px;
                                 color: Theme.text-muted;
+                                horizontal-stretch: 1;
+                                overflow: elide;
                             }
-                            if item.flagged_count > 0: Text {
-                                text: "⚑ " + item.flagged_count + " cờ vàng";
-                                font-size: 11px;
-                                font-weight: 700;
-                                color: Theme.warning-fg;
+                            if item.flagged_count > 0: Rectangle {
+                                width: 76px;
+                                height: 18px;
+                                border-radius: 9px;
+                                background: Theme.warning-bg;
+                                Text {
+                                    text: item.flagged_count + " cờ vàng";
+                                    font-family: Theme.font-ui;
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    color: Theme.warning-fg;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
                     }
