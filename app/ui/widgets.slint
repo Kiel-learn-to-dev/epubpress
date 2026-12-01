@@ -1,3 +1,5 @@
+import { ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
 // Nút bấm: kind 0 = phụ, 1 = chính (accent), 2 = ghost, 3 = cảnh báo (dừng)
@@ -195,6 +197,7 @@ export component Select inherits Rectangle {
     border-color: ta.has-hover ? Theme.accent : Theme.border-strong;
     background: Theme.bg-panel;
     animate border-color { duration: Theme.t-fast; }
+    changed model => { root.current-value = ""; }
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -206,8 +209,8 @@ export component Select inherits Rectangle {
         spacing: 8px;
         Text {
             horizontal-stretch: 1;
-            text: root.current-value != "" ? root.current-value
-                : (root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "");
+            text: root.current-index >= 0 && root.current-index < root.model.length
+                ? root.model[root.current-index] : root.current-value;
             font-family: Theme.font-ui;
             font-size: Theme.fs-small + 1px;
             color: Theme.text-primary;
@@ -234,17 +237,20 @@ export component Select inherits Rectangle {
         width: root.width;
         height: min(260px, root.model.length * 40px + 8px);
         Rectangle {
-            background: Theme.bg-panel;
+            width: parent.width;
+            height: parent.height;
+            clip: true;
             border-radius: Theme.radius-sm;
             border-width: 1px;
             border-color: Theme.border-strong;
-            VerticalLayout {
-                padding: 4px;
-                for opt[i] in root.model: Rectangle {
+            option-list := ListView {
+                width: parent.width;
+                height: parent.height;
+                for opt[i] in root.model: option-row := Rectangle {
                     height: 40px;
-                    border-radius: 4px;
+                    width: parent.width;
                     background: opt-ta.has-hover ? Theme.accent-soft
-                        : (i == root.current-index ? Theme.bg-subtle : transparent);
+                        : (i == root.current-index ? Theme.bg-subtle : Theme.bg-panel);
                     opt-ta := TouchArea {
                         mouse-cursor: i < root.first-locked ? pointer : default;
                         clicked => {
@@ -252,6 +258,7 @@ export component Select inherits Rectangle {
                                 root.current-index = i;
                                 root.current-value = opt;
                                 root.selected(i);
+                                popup.close();
                             }
                         }
                     }

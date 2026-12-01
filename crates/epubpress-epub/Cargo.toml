@@ -8,6 +8,7 @@ license.workspace = true
 ab_glyph = "0.2.32"
 chrono = "0.4.45"
 epubpress-core = { path = "../epubpress-core" }
+epubpress-ingest = { path = "../epubpress-ingest" }
 epubveri = "0.51.1"
 image.workspace = true
 imageproc = "0.25"

@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod controller;
+mod edit_controller;
+mod preview_bridge;
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -8,9 +10,10 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use controller::{build_preview, check_windows_font, run_fast_recook_file, QueueState};
+use controller::{check_windows_font, export_prepared, QueueState};
 use epubpress_core::{RecookRules, ThemeId};
 use epubpress_lan::serve_lan;
+use preview_bridge::{load_preview, wire_reader};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::oneshot;
 
@@ -53,7 +56,7 @@ impl Pickers {
     }
 }
 
-fn lock_state(st: &Mutex<QueueState>) -> MutexGuard<'_, QueueState> {
+fn lock_state<T>(st: &Mutex<T>) -> MutexGuard<'_, T> {
     st.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -110,7 +113,7 @@ fn rules_from_ui(win: &MainWindow) -> RecookRules {
     RecookRules {
         strip_legacy_css: win.get_rule_strip_css(),
         remove_repeated_headers_footers: win.get_rule_headers(),
-        reflow_hard_line_breaks: win.get_rule_reflow(),
+        reflow_hard_line_breaks: false,
         filter_junk_images: win.get_rule_junk_images(),
         enable_drop_cap: win.get_rule_drop_cap(),
         convert_images_grayscale: win.get_rule_grayscale(),
@@ -130,77 +133,6 @@ fn push_log_async(ui_w: &slint::Weak<MainWindow>, st: &Arc<Mutex<QueueState>>, l
         if let Some(win) = ui_c.upgrade() {
             sync_log_to_ui(&win, &lock_state(&st_c));
         }
-    });
-}
-
-/// Nạp xem trước ở luồng nền (đọc sách + Re-cook thử trong bộ nhớ) rồi cập nhật UI.
-fn load_preview(
-    win: &MainWindow,
-    state: &Arc<Mutex<QueueState>>,
-    handle: &tokio::runtime::Handle,
-    idx: i32,
-) {
-    let (path, excluded) = {
-        let guard = lock_state(state);
-        match guard.items.get(idx as usize) {
-            Some(it) => (it.path.clone(), it.excluded_assets.clone()),
-            None => return,
-        }
-    };
-    win.set_selected_queue_index(idx);
-    win.set_preview_loading(true);
-    let rules = rules_from_ui(win);
-    let ui_w = win.as_weak();
-    handle.spawn(async move {
-        let res = tokio::task::spawn_blocking(move || build_preview(&path, &rules, &excluded))
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|r| r);
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(win) = ui_w.upgrade() else { return };
-            if win.get_selected_queue_index() != idx {
-                return; // người dùng đã chọn cuốn khác
-            }
-            win.set_preview_loading(false);
-            match res {
-                Ok(p) => {
-                    win.set_preview_title(SharedString::from(p.title));
-                    win.set_preview_before(SharedString::from(p.before));
-                    win.set_preview_after(SharedString::from(p.after));
-                    win.set_recook_summary(SharedString::from(p.summary));
-                    let toc: Vec<TocRow> = p
-                        .toc
-                        .into_iter()
-                        .map(|(id, title)| TocRow {
-                            id: id.into(),
-                            title: title.into(),
-                            ai_suggested: false,
-                        })
-                        .collect();
-                    win.set_toc_rows(ModelRc::new(Rc::new(VecModel::from(toc))));
-                    let imgs: Vec<ImageRow> = p
-                        .images
-                        .into_iter()
-                        .map(|(id, label, excluded)| ImageRow {
-                            id: id.into(),
-                            label: label.into(),
-                            excluded,
-                        })
-                        .collect();
-                    win.set_image_rows(ModelRc::new(Rc::new(VecModel::from(imgs))));
-                }
-                Err(e) => {
-                    win.set_preview_title(SharedString::from("Không đọc được sách"));
-                    win.set_preview_before(SharedString::from(e.clone()));
-                    win.set_preview_after(SharedString::from(e));
-                    win.set_recook_summary(SharedString::new());
-                    win.set_toc_rows(ModelRc::new(Rc::new(VecModel::from(Vec::<TocRow>::new()))));
-                    win.set_image_rows(ModelRc::new(Rc::new(VecModel::from(
-                        Vec::<ImageRow>::new(),
-                    ))));
-                }
-            }
-        });
     });
 }
 
@@ -231,6 +163,7 @@ fn wire(
     state: Arc<Mutex<QueueState>>,
     pickers: Rc<Pickers>,
 ) {
+    wire_reader(ui, &state);
     // Thêm file đa định dạng
     {
         let ui_weak = ui.as_weak();
@@ -283,6 +216,16 @@ fn wire(
             let mut guard = lock_state(&st);
             if guard.running || idx < 0 || idx as usize >= guard.items.len() {
                 return;
+            }
+            if win.get_selected_queue_index() == idx {
+                if let Err(error) = preview_bridge::flush(&mut guard) {
+                    win.set_reader_status(error.into());
+                    return;
+                }
+                guard.editor = None;
+                guard.preview_generation += 1;
+                preview_bridge::clear(&win);
+                win.set_preview_loading(false);
             }
             guard.items.remove(idx as usize);
             sync_queue_to_ui(&win, &guard);
@@ -353,9 +296,13 @@ fn wire(
             let rules = rules_from_ui(&win);
             let theme = theme_from_index(win.get_selected_theme());
 
-            let (jobs, out_dir) = {
+            let (jobs, out_dir, edit_db, cache) = {
                 let mut guard = lock_state(&st);
                 if guard.running || guard.items.is_empty() {
+                    return;
+                }
+                if let Err(error) = preview_bridge::flush(&mut guard) {
+                    win.set_reader_status(error.into());
                     return;
                 }
                 guard.running = true;
@@ -376,6 +323,7 @@ fn wire(
                             it.path.clone(),
                             it.excluded_assets.clone(),
                             it.file_name.clone(),
+                            it.file_hash.clone(),
                         )
                     })
                     .collect();
@@ -383,13 +331,18 @@ fn wire(
                 win.set_run_state(1);
                 win.set_active_tab(3); // mở tab Nhật ký để thấy tiến trình
                 sync_queue_to_ui(&win, &guard);
-                (jobs, out_dir)
+                (
+                    jobs,
+                    out_dir,
+                    guard.edit_db.clone(),
+                    Arc::clone(&guard.recook_cache),
+                )
             };
 
             let ui_w = ui_weak.clone();
             let st_bg = Arc::clone(&st);
             rt_handle.spawn(async move {
-                for (idx, path, excluded, name) in jobs {
+                for (idx, path, excluded, name, hash) in jobs {
                     // "Dừng" = dừng sau cuốn đang xử lý; chờ tới khi bấm "Tiếp".
                     let mut announced = false;
                     while lock_state(&st_bg).cancel_flag.load(Ordering::Relaxed) {
@@ -406,9 +359,24 @@ fn wire(
                         .or_else(|| path.parent().map(|p| p.to_path_buf()))
                         .unwrap_or_else(|| PathBuf::from("."));
                     let rules = rules.clone();
+                    let db = edit_db.clone();
+                    let cache = Arc::clone(&cache);
                     let res = tokio::task::spawn_blocking(move || {
-                        std::fs::create_dir_all(&out).ok();
-                        run_fast_recook_file(&path, &out, theme, &rules, &excluded)
+                        std::fs::create_dir_all(&out).map_err(|error| error.to_string())?;
+                        let edits = preview_bridge::persisted_edits(db.as_deref(), hash)?;
+                        let prepared = epubpress_epub::prepare_book(
+                            &path,
+                            &rules,
+                            &edits,
+                            &mut lock_state(&cache),
+                        )
+                        .map_err(|error| error.to_string())?;
+                        if prepared.file_hash != edits.file_hash {
+                            return Err(
+                                "Tệp sách đã thay đổi. Hãy thêm lại tệp vào hàng đợi.".into()
+                            );
+                        }
+                        export_prepared(&path, &out, theme, &rules, &excluded, &prepared)
                     })
                     .await
                     .map_err(|e| e.to_string())
@@ -541,7 +509,28 @@ fn main() -> Result<(), slint::PlatformError> {
         .build()
         .expect("build tokio runtime");
     let ui = MainWindow::new()?;
-    let state = Arc::new(Mutex::new(QueueState::default()));
+    let db_root = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .map(PathBuf::from)
+                .map(|dir| dir.join("AppData").join("Local"))
+        });
+    let edit_db = db_root.and_then(|dir| {
+        match epubpress_core::CheckpointDb::open(&dir.join("EpubPress").join("checkpoints.sqlite3"))
+        {
+            Ok(db) => Some(Arc::new(db)),
+            Err(error) => {
+                ui.set_reader_status(format!("Không mở được kho lưu bản sửa: {error}").into());
+                None
+            }
+        }
+    });
+    let state = Arc::new(Mutex::new(QueueState {
+        edit_db,
+        ..QueueState::default()
+    }));
     wire(
         &ui,
         rt.handle().clone(),

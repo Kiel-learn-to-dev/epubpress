@@ -1,4 +1,5 @@
 pub mod db;
+pub mod edits_repo;
 pub mod jobs_repo;
 pub mod units_repo;
 

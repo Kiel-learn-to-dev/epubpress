@@ -20,5 +20,7 @@ tokio.workspace = true
 slint-build.workspace = true
 
 [dev-dependencies]
-i-slint-backend-testing = "=1.19.1"
+i-slint-backend-testing = { version = "=1.19.1", features = ["renderer-software"] }
+image.workspace = true
 tempfile.workspace = true
+zip.workspace = true

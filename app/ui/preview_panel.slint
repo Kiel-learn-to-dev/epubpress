@@ -1,11 +1,37 @@
-import { ScrollView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Btn, Check, TabItem, EmptyState } from "widgets.slint";
+import { Btn, Check, TabItem, EmptyState, Select } from "widgets.slint";
 
 export struct TocRow {
     id: string,
     title: string,
     ai_suggested: bool,
+    user_edited: bool,
+}
+
+export struct ReaderChapter {
+    id: string,
+    title: string,
+}
+
+export struct ReaderBlock {
+    id: string,
+    kind: string,
+    text: string,
+    editable: bool,
+    edited: bool,
+}
+
+export struct EditIssue {
+    index: int,
+    message: string,
+}
+
+export struct LineBreakRow {
+    index: int,
+    chapter: string,
+    previous: string,
+    next: string,
 }
 
 export struct ImageRow {
@@ -25,8 +51,60 @@ export component PreviewPanel inherits Rectangle {
     in-out property <bool> show-before: false;
     in property <[TocRow]> toc-rows;
     in property <[ImageRow]> image-rows;
+    in property <[ReaderChapter]> reader-chapters;
+    in property <[string]> reader-chapter-titles;
+    in property <[ReaderBlock]> reader-blocks;
+    in property <[EditIssue]> edit-issues;
+    in property <[LineBreakRow]> line-break-candidates;
+    in property <bool> line-break-review-enabled: true;
+    in-out property <int> selected-chapter: -1;
+    in-out property <int> selected-toc-index: -1;
+    in-out property <bool> editor-enabled: false;
+    in property <bool> can-undo-edit: false;
+    in property <bool> can-redo-edit: false;
+    in property <bool> reader-loading: false;
+    in property <string> reader-status;
+    in-out property <int> editor-block-index: -1;
+    in-out property <string> editor-text;
+    in-out property <int> issue-target-ordinal: 0;
+    property <int> active-block-menu: -1;
+    changed selected-chapter => { root.active-block-menu = -1; }
 
     callback toggle-image-excluded(int, bool);
+    callback select-reader-chapter(int);
+    callback reader-previous();
+    callback reader-next();
+    callback reader-toggle-original(bool);
+    callback edit-mode-changed(bool);
+    callback begin-block-edit(int);
+    callback commit-block-edit(int, string);
+    callback cancel-block-edit();
+    callback undo-edit();
+    callback redo-edit();
+    callback reset-block(int);
+    callback reset-book();
+    callback delete-block(int);
+    callback insert-after(int, string);
+    callback split-chapter(int);
+    callback toc-rename(int, string);
+    callback toc-merge-previous(int);
+    callback toc-delete(int);
+    callback toc-move(int, int);
+    callback issue-reapply(int, int);
+    callback issue-drop(int);
+    callback review-line-break(int, bool);
+
+    editor-keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if root.editor-enabled && event.modifiers.control {
+                if event.text == "z" || event.text == "Z" { root.undo-edit(); return accept; }
+                if event.text == "y" || event.text == "Y" { root.redo-edit(); return accept; }
+            }
+            reject
+        }
+    }
 
     background: Theme.bg-panel;
     border-radius: Theme.radius-lg;
@@ -49,71 +127,305 @@ export component PreviewPanel inherits Rectangle {
                 tab-toc := TabItem { text: "Mục lục"; active: root.active-tab == 1; clicked => { root.active-tab = 1; } }
                 tab-images := TabItem { text: "Ảnh"; active: root.active-tab == 2; clicked => { root.active-tab = 2; } }
                 tab-log := TabItem { text: "Nhật ký"; active: root.active-tab == 3; badge: root.log-lines.length; clicked => { root.active-tab = 3; } }
+                tab-line-breaks := TabItem { text: "Rà xuống dòng"; active: root.active-tab == 4; badge: root.line-break-candidates.length; clicked => { root.active-tab = 4; } }
             }
         }
 
-        // Tab 0: trang 3:4 dọc (758:1024)
+        // Tab 0: đọc toàn chương, dùng ListView để chỉ dựng những block đang hiển thị.
         if root.active-tab == 0: VerticalLayout {
             vertical-stretch: 1;
-            spacing: Theme.space-md;
+            spacing: Theme.space-sm;
 
-            // Trước / Sau khi Re-cook + tóm tắt những gì đã thay đổi
-            Rectangle {
-                width: 190px;
-                height: 36px;
-                border-radius: 9px;
-                background: Theme.bg-canvas;
-                HorizontalLayout {
-                    padding: 3px;
-                    spacing: 3px;
-                    view-after := TabItem { text: "Sau Re-cook"; active: !root.show-before; clicked => { root.show-before = false; } }
-                    view-before := TabItem { text: "Gốc"; active: root.show-before; clicked => { root.show-before = true; } }
+            HorizontalLayout {
+                height: 40px;
+                spacing: Theme.space-sm;
+                chapter-picker := Select {
+                    width: min(210px, root.width - 330px);
+                    model: root.reader-chapter-titles;
+                    current-index <=> root.selected-chapter;
+                    selected(index) => {
+                        root.selected-toc-index = index;
+                        root.select-reader-chapter(index);
+                    }
+                }
+                Btn { text: "Trước"; width: 58px; enabled: root.selected-chapter > 0; clicked => { root.reader-previous(); } }
+                Btn { text: "Sau"; width: 48px; enabled: root.selected-chapter + 1 < root.reader-chapters.length; clicked => { root.reader-next(); } }
+                Rectangle { horizontal-stretch: 1; }
+                reader-edit-toggle := Btn {
+                    text: root.editor-enabled ? "Xong chỉnh sửa" : "Sửa văn bản";
+                    width: 132px;
+                    enabled: !root.show-before && !root.reader-loading && root.reader-blocks.length > 0;
+                    kind: root.editor-enabled ? 1 : 0;
+                    clicked => {
+                        root.editor-enabled = !root.editor-enabled;
+                        root.edit-mode-changed(root.editor-enabled);
+                        if root.editor-enabled { editor-keys.focus(); }
+                    }
                 }
             }
-            Text {
-                text: root.preview-loading ? "Đang phân tích sách…" : root.recook-summary;
-                font-family: Theme.font-ui;
-                font-size: Theme.fs-small;
-                color: Theme.text-muted;
-                wrap: word-wrap;
+
+            if root.editor-enabled && !root.show-before: HorizontalLayout {
+                height: 32px;
+                spacing: Theme.space-sm;
+                Btn { text: "Hoàn tác"; width: 78px; height: 32px; enabled: root.can-undo-edit; clicked => { root.undo-edit(); } }
+                Btn { text: "Làm lại"; width: 70px; height: 32px; enabled: root.can-redo-edit; clicked => { root.redo-edit(); } }
+                Btn { text: "Bỏ bản sửa"; width: 94px; height: 32px; kind: 3; clicked => { root.reset-book(); } }
+                Text {
+                    text: root.editor-block-index >= 0 ? "Ctrl+Enter để lưu" : "Bấm vào đoạn cần sửa";
+                    color: Theme.text-muted;
+                    font-size: Theme.fs-small;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
             }
 
-            // "Mặt bàn" chứa trang giấy tỉ lệ 758:1024
+            HorizontalLayout {
+                height: 40px;
+                spacing: Theme.space-sm;
+                Rectangle {
+                    width: 186px;
+                    height: 40px;
+                    border-radius: 9px;
+                    background: Theme.bg-panel;
+                    HorizontalLayout {
+                        padding: 2px;
+                        spacing: 2px;
+                        view-after := TabItem {
+                            text: "Sau Re-cook";
+                            active: !root.show-before;
+                            clicked => { root.show-before = false; root.reader-toggle-original(false); }
+                        }
+                        view-before := TabItem {
+                            text: "Bản gốc";
+                            active: root.show-before;
+                            clicked => { root.show-before = true; root.editor-enabled = false; root.edit-mode-changed(false); root.reader-toggle-original(true); }
+                        }
+                    }
+                }
+                Text {
+                    text: root.reader-status;
+                    color: root.reader-status.starts-with("Lỗi") ? Theme.danger-fg : Theme.text-muted;
+                    font-family: Theme.font-ui;
+                    font-size: Theme.fs-small;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                if root.edit-issues.length > 0: Text {
+                    text: root.edit-issues.length + " bản sửa cần xử lý";
+                    color: Theme.warning-fg;
+                    font-family: Theme.font-ui;
+                    font-size: Theme.fs-small;
+                    vertical-alignment: center;
+                }
+            }
+
             Rectangle {
                 vertical-stretch: 1;
                 background: Theme.bg-canvas;
                 border-radius: Theme.radius-md;
                 clip: true;
+                if root.reader-blocks.length == 0: EmptyState {
+                    vertical-stretch: 1;
+                    title: root.reader-loading ? "Đang mở chương…" : "Chưa có chương";
+                    hint: root.reader-loading ? "Đang chuẩn bị bản xem trước." : "Chọn một chương trong mục lục để đọc.";
+                }
+                if root.reader-blocks.length > 0: reader-scroll := ListView {
+                    for block[idx] in root.reader-blocks: reader-row := Rectangle {
+                        property <bool> editing: root.editor-enabled && root.editor-block-index == idx;
+                        property <bool> menu-open: root.editor-enabled && root.active-block-menu == idx;
+                        property <length> body-height: editing
+                            ? inline-editor.preferred-height + 12px
+                            : paragraph-text.preferred-height;
+                        property <length> actions-height: !root.editor-enabled || !block.editable ? 0px
+                            : editing ? 28px
+                            : menu-open ? 28px * (4 + (block.edited ? 1 : 0)) + 4px * (3 + (block.edited ? 1 : 0))
+                            : 28px;
+                        changed editing => { if self.editing { inline-editor.focus(); } }
+                        height: max(body-height + 8px, actions-height + 8px);
+                        width: min(758px, parent.width - 28px);
+                        x: (parent.width - self.width) / 2;
+                        background: #FDFCF8;
 
-                page := Rectangle {
-                    height: min(parent.height - 32px, (parent.width - 32px) * 1024 / 758);
-                    width: self.height * 758 / 1024;
-                    x: (parent.width - self.width) / 2;
-                    y: 16px;
-                    background: #FDFCF8;
-                    border-radius: 4px;
-                    border-width: 1px;
-                    border-color: Theme.border-strong;
+                        body := Rectangle {
+                            x: 20px;
+                            y: 4px;
+                            width: max(1px, parent.width - 20px
+                                - (root.editor-enabled && block.editable ? 136px : 14px));
+                            height: root.editor-enabled && root.editor-block-index == idx
+                                ? inline-editor.preferred-height + 12px : paragraph-text.preferred-height;
+                            background: editing ? #F2F5FD : transparent;
+                            border-width: editing ? 1px : 0px;
+                            border-color: Theme.accent;
+                            border-radius: Theme.radius-sm;
 
-                    ScrollView {
-                        VerticalLayout {
-                            alignment: start;
-                            padding: 28px;
-                            spacing: 14px;
-                            Text {
-                                text: root.preview-title;
+                            inline-editor := TextInput {
+                                visible: editing;
+                                text: editing ? root.editor-text : block.text;
+                                edited => {
+                                    if editing { root.editor-text = self.text; }
+                                }
+                                single-line: false;
+                                wrap: word-wrap;
+                                x: 8px;
+                                y: 4px;
+                                width: parent.width - 16px;
+                                height: self.preferred-height;
+                                vertical-alignment: top;
                                 font-family: Theme.font-page;
-                                font-size: 20px;
-                                font-weight: 700;
+                                font-size: Theme.fs-body;
+                                color: Theme.text-primary;
+                                selection-background-color: Theme.accent-soft;
+                                selection-foreground-color: Theme.text-primary;
+                                key-pressed(event) => {
+                                    if event.modifiers.control && event.text == Key.Return {
+                                        root.commit-block-edit(idx, root.editor-text);
+                                        root.editor-block-index = -1;
+                                        editor-keys.focus();
+                                        return accept;
+                                    }
+                                    if event.text == Key.Escape {
+                                        root.cancel-block-edit();
+                                        root.editor-block-index = -1;
+                                        editor-keys.focus();
+                                        return accept;
+                                    }
+                                    if event.modifiers.control && (event.text == "z" || event.text == "Z") { root.undo-edit(); return accept; }
+                                    if event.modifiers.control && (event.text == "y" || event.text == "Y") { root.redo-edit(); return accept; }
+                                    reject
+                                }
+                            }
+
+                            paragraph-text := Text {
+                                visible: !editing;
+                                x: 0px;
+                                y: 0px;
+                                text: block.text;
+                                width: parent.width;
+                                height: self.preferred-height;
+                                font-family: Theme.font-page;
+                                font-size: block.kind == "heading" ? 17px : Theme.fs-body;
+                                font-weight: block.kind == "heading" ? 700 : 400;
                                 color: Theme.text-primary;
                                 wrap: word-wrap;
+                                vertical-alignment: top;
                             }
-                            Text {
-                                text: root.show-before ? root.preview-before : root.preview-after;
-                                font-family: Theme.font-page;
-                                font-size: 14px;
-                                color: Theme.text-secondary;
-                                wrap: word-wrap;
+
+                            if root.editor-enabled && block.editable && !editing: block-open := TouchArea {
+                                mouse-cursor: text;
+                                clicked => {
+                                    root.active-block-menu = -1;
+                                    root.begin-block-edit(idx);
+                                }
+                            }
+                        }
+
+                        if block.edited: Text {
+                            x: body.x + body.width + 2px;
+                            y: 6px;
+                            text: "●";
+                            color: Theme.success-fg;
+                            font-family: Theme.font-ui;
+                            font-size: 10px;
+                        }
+
+                        if root.editor-enabled && block.editable: VerticalLayout {
+                            x: parent.width - 126px;
+                            y: 4px;
+                            width: 112px;
+                            spacing: 4px;
+                            alignment: start;
+
+                            if editing: HorizontalLayout {
+                                height: 28px;
+                                spacing: 4px;
+                                row-save := Btn {
+                                    text: "Lưu";
+                                    height: 28px;
+                                    width: 54px;
+                                    kind: 1;
+                                    clicked => {
+                                        root.commit-block-edit(idx, root.editor-text);
+                                        root.editor-block-index = -1;
+                                        editor-keys.focus();
+                                    }
+                                }
+                                row-cancel := Btn {
+                                    text: "Hủy";
+                                    height: 28px;
+                                    width: 54px;
+                                    clicked => {
+                                        root.cancel-block-edit();
+                                        root.editor-block-index = -1;
+                                        editor-keys.focus();
+                                    }
+                                }
+                            }
+
+                            if !editing: HorizontalLayout {
+                                height: 28px;
+                                spacing: 4px;
+                                Btn {
+                                    text: "Sửa";
+                                    height: 28px;
+                                    width: 52px;
+                                    clicked => { root.active-block-menu = -1; root.begin-block-edit(idx); }
+                                }
+                                row-menu-toggle := Btn {
+                                    text: menu-open ? "Đóng" : "Tác vụ";
+                                    height: 28px;
+                                    width: 56px;
+                                    clicked => { root.active-block-menu = menu-open ? -1 : idx; }
+                                }
+                            }
+                            if menu-open: row-menu-insert := Btn {
+                                text: "Chèn phía dưới";
+                                height: 28px;
+                                width: 112px;
+                                clicked => { root.active-block-menu = -1; root.insert-after(idx, ""); }
+                            }
+                            if menu-open: row-menu-delete := Btn {
+                                text: "Xóa đoạn";
+                                height: 28px;
+                                width: 112px;
+                                kind: 3;
+                                clicked => { root.active-block-menu = -1; root.delete-block(idx); }
+                            }
+                            if menu-open: row-menu-split := Btn {
+                                text: "Tách chương";
+                                height: 28px;
+                                width: 112px;
+                                clicked => { root.active-block-menu = -1; root.split-chapter(idx); }
+                            }
+                            if menu-open && block.edited: Btn {
+                                text: "Hoàn tác đoạn";
+                                height: 28px;
+                                width: 112px;
+                                clicked => { root.active-block-menu = -1; root.reset-block(idx); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.edit-issues.length > 0: Rectangle {
+                height: min(142px, 34px + root.edit-issues.length * 32px);
+                border-radius: Theme.radius-sm;
+                background: Theme.warning-bg;
+                VerticalLayout {
+                    padding: Theme.space-sm;
+                    Text { text: "Bản sửa không tìm thấy vị trí"; font-family: Theme.font-ui; font-size: Theme.fs-small; font-weight: 700; color: Theme.warning-fg; }
+                    ScrollView {
+                        VerticalLayout {
+                            for issue[idx] in root.edit-issues: HorizontalLayout {
+                                height: 32px;
+                                Text { text: issue.message; color: Theme.text-primary; font-family: Theme.font-ui; font-size: Theme.fs-small; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                Btn { text: "−"; width: 30px; clicked => { root.issue-target-ordinal = max(0, root.issue-target-ordinal - 1); } }
+                                Text { text: "Đoạn " + (root.issue-target-ordinal + 1); color: Theme.text-primary; font-family: Theme.font-ui; font-size: Theme.fs-small; vertical-alignment: center; }
+                                Btn { text: "+"; width: 30px; clicked => { root.issue-target-ordinal = min(max(0, root.reader-blocks.length - 1), root.issue-target-ordinal + 1); } }
+                                Btn { text: "Áp lại"; clicked => { root.issue-reapply(issue.index, root.issue-target-ordinal); } }
+                                Btn { text: "Bỏ"; kind: 3; clicked => { root.issue-drop(issue.index); } }
                             }
                         }
                     }
@@ -152,7 +464,53 @@ export component PreviewPanel inherits Rectangle {
             }
         }
 
-        // Tab 1: Mục lục + AI đề xuất
+        if root.active-tab == 4: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-md;
+            Text {
+                text: "Các cặp đoạn có chữ cuối và chữ đầu viết thường, chưa thấy dấu kết câu. Hãy xem ngữ cảnh rồi chọn cách xử lý.";
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Theme.space-sm;
+                review-line-break-undo := Btn { text: "Hoàn tác"; height: 30px; enabled: root.can-undo-edit; clicked => { root.undo-edit(); } }
+                review-line-break-redo := Btn { text: "Làm lại"; height: 30px; enabled: root.can-redo-edit; clicked => { root.redo-edit(); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.line-break-candidates.length == 0: EmptyState {
+                title: root.line-break-review-enabled ? "Không còn chỗ cần rà" : "Đã tắt rà xuống dòng";
+                hint: root.line-break-review-enabled ? "Các chỗ đã chọn Nối hoặc Giữ xuống dòng được lưu cùng bản sửa." : "Bật tùy chọn Rà các đoạn nghi bị ngắt dòng ở cột thiết lập để xem các chỗ cần duyệt.";
+            }
+            if root.line-break-candidates.length > 0: ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: Theme.space-sm;
+                    for row in root.line-break-candidates: Rectangle {
+                        min-height: 118px;
+                        border-radius: Theme.radius-md;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
+                        background: Theme.bg-canvas;
+                        VerticalLayout {
+                            padding: Theme.space-md;
+                            spacing: Theme.space-xs;
+                            Text { text: row.chapter; color: Theme.accent; font-weight: 700; }
+                            Text { text: row.previous + " ↵"; color: Theme.text-primary; wrap: word-wrap; }
+                            Text { text: row.next; color: Theme.text-primary; wrap: word-wrap; }
+                            Text { text: "Nếu nối: " + row.previous + " " + row.next; color: Theme.text-muted; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: Theme.space-sm;
+                                review-line-break-join := Btn { text: "Nối đoạn"; height: 30px; clicked => { root.review-line-break(row.index, true); } }
+                                review-line-break-keep := Btn { text: "Giữ xuống dòng"; height: 30px; kind: 0; clicked => { root.review-line-break(row.index, false); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tab 1: mục lục cùng các thao tác biên tập chương.
         if root.active-tab == 1: VerticalLayout {
             vertical-stretch: 1;
             spacing: Theme.space-md;
@@ -161,45 +519,45 @@ export component PreviewPanel inherits Rectangle {
                 title: "Chưa có mục lục";
                 hint: "Chọn một cuốn sách trong hàng đợi để xem mục lục.";
             }
-            if root.toc-rows.length > 0: ScrollView {
-                vertical-stretch: 1;
-                VerticalLayout {
-                    alignment: start;
-                    spacing: 2px;
-                    for row in root.toc-rows: Rectangle {
-                        height: 38px;
-                        border-radius: Theme.radius-sm;
-                        background: toc-ta.has-hover ? Theme.bg-subtle : transparent;
-                        toc-ta := TouchArea { }
+            if root.toc-rows.length > 0: ListView {
+                for row[idx] in root.toc-rows: Rectangle {
+                    height: 74px;
+                    border-radius: Theme.radius-sm;
+                    background: idx == root.selected-toc-index ? Theme.accent-soft : toc-ta.has-hover ? Theme.bg-subtle : transparent;
+                    toc-ta := TouchArea {
+                        clicked => {
+                            root.selected-toc-index = idx;
+                            root.selected-chapter = idx;
+                            root.select-reader-chapter(idx);
+                            root.active-tab = 0;
+                        }
+                    }
+                    VerticalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 4px;
                         HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 8px;
-                            Text {
+                            spacing: 6px;
+                            toc-title-editor := TextInput {
                                 text: row.title;
                                 font-family: Theme.font-ui;
                                 font-size: Theme.fs-small + 1px;
                                 color: Theme.text-primary;
-                                vertical-alignment: center;
-                                overflow: elide;
                                 horizontal-stretch: 1;
+                                single-line: true;
+                                accepted => { root.toc-rename(idx, self.text); }
                             }
-                            if row.ai_suggested: Rectangle {
-                                width: 28px;
-                                height: 18px;
-                                y: 10px;
-                                border-radius: 9px;
-                                background: Theme.accent-soft;
-                                Text {
-                                    text: "AI";
-                                    font-family: Theme.font-ui;
-                                    font-size: 10px;
-                                    font-weight: 700;
-                                    color: Theme.accent;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
+                            Btn { text: "Lưu tên"; clicked => { root.toc-rename(idx, toc-title-editor.text); } }
+                            if row.ai_suggested && !row.user_edited: Text { text: "[AI đề xuất]"; color: Theme.accent; font-family: Theme.font-ui; font-size: 10px; vertical-alignment: center; }
+                            if row.user_edited: Text { text: "Đã sửa"; color: Theme.success-fg; font-family: Theme.font-ui; font-size: 10px; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 3px;
+                            toc-read := Btn { text: "Đọc"; height: 26px; clicked => { root.selected-chapter = idx; root.selected-toc-index = idx; root.select-reader-chapter(idx); root.active-tab = 0; } }
+                            Btn { text: "↑"; height: 26px; enabled: idx > 0; clicked => { root.toc-move(idx, idx - 1); } }
+                            Btn { text: "↓"; height: 26px; enabled: idx + 1 < root.toc-rows.length; clicked => { root.toc-move(idx, idx + 1); } }
+                            Btn { text: "Gộp trước"; height: 26px; enabled: idx > 0; clicked => { root.toc-merge-previous(idx); } }
+                            Btn { text: "Xóa"; kind: 3; height: 26px; enabled: idx > 0; clicked => { root.toc-delete(idx); } }
                         }
                     }
                 }

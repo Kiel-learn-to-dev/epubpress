@@ -11,6 +11,9 @@ pub enum CoreError {
     #[error("SQLite database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
 
+    #[error("Unsupported checkpoint schema version: {0}")]
+    UnsupportedCheckpointSchema(i64),
+
     #[error("Invalid enum value in storage: {0}")]
     InvalidEnumValue(String),
 }

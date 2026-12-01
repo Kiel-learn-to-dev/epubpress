@@ -1,10 +1,10 @@
 import { Theme } from "theme.slint";
 import { Btn } from "widgets.slint";
 import { QueueItem, QueuePanel } from "queue_panel.slint";
-import { ImageRow, PreviewPanel, TocRow } from "preview_panel.slint";
+import { EditIssue, ImageRow, LineBreakRow, PreviewPanel, ReaderBlock, ReaderChapter, TocRow } from "preview_panel.slint";
 import { PresetsPanel } from "presets_panel.slint";
 
-export { QueueItem, TocRow, ImageRow }
+export { QueueItem, TocRow, ImageRow, ReaderChapter, ReaderBlock, EditIssue, LineBreakRow }
 
 export component MainWindow inherits Window {
     title: "EpubPress — Chuẩn hóa sách cho Boox Savi 6S";
@@ -14,6 +14,8 @@ export component MainWindow inherits Window {
     min-height: 600px;
     background: Theme.bg-canvas;
     default-font-family: Theme.font-ui;
+    private property <length> queue-width: min(260px, max(180px, root.width * 0.17));
+    private property <length> presets-width: min(320px, max(272px, root.width * 0.235));
 
     in property <[QueueItem]> queue-items;
     in-out property <int> selected-queue-index: -1;
@@ -37,6 +39,21 @@ export component MainWindow inherits Window {
     in property <bool> font-gate-error: false;
     in property <string> onedrive-dir: "Mặc định: cùng thư mục với sách gốc";
     in property <string> lan-server-url: "http://localhost:8787/opds";
+    in property <[ReaderChapter]> reader-chapters;
+    in property <[string]> reader-chapter-titles;
+    in property <[ReaderBlock]> reader-blocks;
+    in property <[EditIssue]> edit-issues;
+    in property <[LineBreakRow]> line-break-candidates;
+    in property <bool> line-break-review-enabled: true;
+    in-out property <int> selected-chapter: -1;
+    in-out property <bool> editor-enabled: false;
+    in property <bool> can-undo-edit: false;
+    in property <bool> can-redo-edit: false;
+    in property <bool> reader-loading: false;
+    in property <string> reader-status;
+    in-out property <int> editor-block-index: -1;
+    in-out property <string> editor-text;
+    in-out property <int> issue-target-ordinal: 0;
 
     in-out property <int> selected-theme: 0;
     in-out property <bool> rule-strip-css: true;
@@ -57,6 +74,28 @@ export component MainWindow inherits Window {
     callback toggle-image-excluded(int, bool);
     callback remove-item(int);
     callback open-output();
+    callback select-reader-chapter(int);
+    callback reader-previous();
+    callback reader-next();
+    callback reader-toggle-original(bool);
+    callback edit-mode-changed(bool);
+    callback begin-block-edit(int);
+    callback commit-block-edit(int, string);
+    callback cancel-block-edit();
+    callback undo-edit();
+    callback redo-edit();
+    callback reset-block(int);
+    callback reset-book();
+    callback delete-block(int);
+    callback insert-after(int, string);
+    callback split-chapter(int);
+    callback toc-rename(int, string);
+    callback toc-merge-previous(int);
+    callback toc-delete(int);
+    callback toc-move(int, int);
+    callback issue-reapply(int, int);
+    callback issue-drop(int);
+    callback review-line-break(int, bool);
     in property <bool> can-open-output: false;
     in property <int> run-state: 0;
     in-out property <int> active-tab <=> preview.active-tab;
@@ -112,12 +151,14 @@ export component MainWindow inherits Window {
         }
 
     HorizontalLayout {
+        width: root.width;
         padding: Theme.space-lg;
         spacing: Theme.space-lg;
         vertical-stretch: 1;
 
         QueuePanel {
-            width: 260px;
+            width: root.queue-width;
+            clip: true;
             items: root.queue-items;
             selected-index <=> root.selected-queue-index;
             add-files-clicked => { root.add-files-clicked(); }
@@ -128,7 +169,7 @@ export component MainWindow inherits Window {
         }
 
         preview := PreviewPanel {
-            width: max(340px, root.width - 260px - 320px - 4 * Theme.space-lg);
+            width: root.width - root.queue-width - root.presets-width - 4 * Theme.space-lg;
             preview-title: root.preview-title;
             preview-before: root.preview-before;
             preview-after: root.preview-after;
@@ -137,11 +178,49 @@ export component MainWindow inherits Window {
             log-lines: root.log-lines;
             toc-rows: root.toc-rows;
             image-rows: root.image-rows;
+            reader-chapters: root.reader-chapters;
+            reader-chapter-titles: root.reader-chapter-titles;
+            reader-blocks: root.reader-blocks;
+            edit-issues: root.edit-issues;
+            line-break-candidates: root.line-break-candidates;
+            line-break-review-enabled: root.rule-reflow;
+            selected-chapter <=> root.selected-chapter;
+            editor-enabled <=> root.editor-enabled;
+            can-undo-edit: root.can-undo-edit;
+            can-redo-edit: root.can-redo-edit;
+            reader-loading: root.reader-loading;
+            reader-status: root.reader-status;
+            editor-block-index <=> root.editor-block-index;
+            editor-text <=> root.editor-text;
+            issue-target-ordinal <=> root.issue-target-ordinal;
             toggle-image-excluded(i, ex) => { root.toggle-image-excluded(i, ex); }
+            select-reader-chapter(i) => { root.select-reader-chapter(i); }
+            reader-previous => { root.reader-previous(); }
+            reader-next => { root.reader-next(); }
+            reader-toggle-original(value) => { root.reader-toggle-original(value); }
+            edit-mode-changed(value) => { root.edit-mode-changed(value); }
+            begin-block-edit(i) => { root.begin-block-edit(i); }
+            commit-block-edit(i, value) => { root.commit-block-edit(i, value); }
+            cancel-block-edit => { root.cancel-block-edit(); }
+            undo-edit => { root.undo-edit(); }
+            redo-edit => { root.redo-edit(); }
+            reset-block(i) => { root.reset-block(i); }
+            reset-book => { root.reset-book(); }
+            delete-block(i) => { root.delete-block(i); }
+            insert-after(i, value) => { root.insert-after(i, value); }
+            split-chapter(i) => { root.split-chapter(i); }
+            toc-rename(i, value) => { root.toc-rename(i, value); }
+            toc-merge-previous(i) => { root.toc-merge-previous(i); }
+            toc-delete(i) => { root.toc-delete(i); }
+            toc-move(i, target) => { root.toc-move(i, target); }
+            issue-reapply(i, target) => { root.issue-reapply(i, target); }
+            issue-drop(i) => { root.issue-drop(i); }
+            review-line-break(i, join) => { root.review-line-break(i, join); }
         }
 
         PresetsPanel {
-            width: 320px;
+            width: root.presets-width;
+            clip: true;
             queue-count: root.queue-items.length;
             run-state: root.run-state;
             selected-theme <=> root.selected-theme;

@@ -1472,11 +1472,13 @@ dependencies = [
  "epubpress-manga",
  "epubpress-pdf",
  "i-slint-backend-testing",
+ "image",
  "rfd",
  "slint",
  "slint-build",
  "tempfile",
  "tokio",
+ "zip 2.6.1",
 ]
 
 [[package]]
@@ -1498,6 +1500,7 @@ name = "epubpress-core"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "pulldown-cmark 0.12.2",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1514,6 +1517,7 @@ dependencies = [
  "ab_glyph",
  "chrono",
  "epubpress-core",
+ "epubpress-ingest",
  "epubveri",
  "image",
  "imageproc",

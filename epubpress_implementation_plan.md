@@ -40,7 +40,7 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
 | Phase | Phiên bản | Crate chính | Số Task | Mục tiêu nghiệm thu (Phase Gate) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 0** | v1 | Workspace + `app` | 4 | `epubpress.exe` release RAM rảnh < 50 MB; chốt bộ Static TTF sau test mắt thật trên Savi 6S |
-| **Phase 1** | v1 | `epubpress-core` | 8 | `BookIR` chuẩn NFC, SHA-256 streaming, Config JSON, SQLite WAL checkpoint/resume pass 100% test |
+| **Phase 1** | v1 | `epubpress-core` | 8 | `BookIR` chuẩn NFC, SHA-256 streaming, Config JSON, SQLite WAL checkpoint/resume và lưu bền `BookEdits` đạt toàn bộ kiểm thử |
 | **Phase 2** | v1 | `epubpress-ingest` | 7 | Đọc được `.txt`, `.md`, `.epub`, `.docx`, `.fb2`, `.mobi`/`.azw3`/`.prc` về chung `BookIR`; chặn DRM & cảnh báo TCVN3/VNI |
 | **Phase 3** | v1 | `epubpress-epub` | 11 | Re-cook EPUB bẩn không AI < 1s, pass cổng 146 dấu + `epubveri`, đọc đẹp trên Savi 6S qua OneDrive |
 | **Phase 4** | v1 | `epubpress-ai` | 6 | Mock HTTP test pass cho token cap 800, overlap 2–3 câu, protected terms, Levenshtein > 15% & AI TOC 3A/3B |
@@ -271,7 +271,7 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
   3. **VERIFY:** `cargo test -p epubpress-core hasher`
 - **Commit:** `feat(core): implement 64KB streaming SHA-256 file and byte hasher`
 
-### Task 1.4: Cấu hình `AppConfig`, `BookPreset`, 3 Theme & Persistence JSON
+### Task 1.4: Cấu hình `BookPreset`, 3 Theme & Persistence JSON
 
 - **Phụ thuộc:** Task 1.1
 - **File tạo / sửa:**
@@ -315,7 +315,7 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
 
 - **Phụ thuộc:** Task 1.1
 - **File tạo / sửa:**
-  - `crates/epubpress-core/Cargo.toml` (thêm `rusqlite = { version = "0.32", features = ["bundled"] }`)
+  - `crates/epubpress-core/Cargo.toml` (dùng `rusqlite` từ workspace với feature `bundled`)
   - `crates/epubpress-core/src/checkpoint/mod.rs`
   - `crates/epubpress-core/src/checkpoint/db.rs`
 - **Interface bắt buộc:**
@@ -326,7 +326,7 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
       pub fn open_in_memory() -> Result<Self, CoreError>;
   }
   ```
-- **Ràng buộc schema:** Tạo đúng 2 bảng `jobs` và `unit_checkpoints` với toàn bộ cột, `PRIMARY KEY`, và `FOREIGN KEY (file_hash) REFERENCES jobs(file_hash) ON DELETE CASCADE` như Mục 5A của Blueprint; bật `PRAGMA journal_mode = WAL;` (cho DB file) và `PRAGMA foreign_keys = ON;`.
+- **Ràng buộc schema:** Schema cơ sở tạo 2 bảng `jobs` và `unit_checkpoints` với toàn bộ cột, `PRIMARY KEY`, và `FOREIGN KEY (file_hash) REFERENCES jobs(file_hash) ON DELETE CASCADE` như Mục 5A của Blueprint. Bật `PRAGMA journal_mode = WAL;` cho DB file và `PRAGMA foreign_keys = ON;`. Task 1.8 bổ sung bảng `book_edits` qua migration v2.
 - **Các bước TDD:**
   1. **RED:** Viết test `db_initializes_tables_and_wal_mode` mở file DB tạm bằng `tempfile`, query `PRAGMA journal_mode` phải trả về `"wal"` và `sqlite_master` có đủ 2 bảng `jobs`, `unit_checkpoints`.
   2. **GREEN:** Thực thi SQL migration idempotent (`CREATE TABLE IF NOT EXISTS ...`).
@@ -383,15 +383,13 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
   3. **VERIFY:** `cargo test -p epubpress-core`
 - **Commit:** `feat(core): implement unit_checkpoints repository with crash-safe resume`
 
-**Phase 1 Gate:** `cargo test -p epubpress-core` xanh 100%, `clippy` 0 warning.
-
 ### Task 1.8: Lớp chỉnh sửa người dùng `BookEdits` (Edit Overlay) & Lưu bền SQLite
 
 - **Phụ thuộc:** Task 1.1, 1.5
 - **Bối cảnh:** Người dùng sửa chữ và sửa mục lục ngay trong Live Preview (Task 5.3a–5.3c). Bản sửa **không** ghi đè `BookIR` gốc mà nằm ở một lớp phủ riêng, gắn với `file_hash` (SHA-256) của sách, để đổi quy tắc Re-cook / đổi Theme / mở lại app vẫn không mất công sửa.
 - **File tạo / sửa:**
   - `crates/epubpress-core/src/edits.rs`
-  - `crates/epubpress-core/src/db/edits_repo.rs` (bảng `book_edits`, migration `v2`)
+  - `crates/epubpress-core/src/checkpoint/edits_repo.rs` và `checkpoint/db.rs` (bảng `book_edits`, migration `v2`)
   - `crates/epubpress-core/src/lib.rs`
 - **Interface bắt buộc:**
   ```rust
@@ -407,6 +405,7 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
       Delete  { anchor: BlockAnchor },
       InsertAfter { anchor: BlockAnchor, new_markup: String },
   }
+  pub type ChapterKey = String; // Chapter.id của bản Re-cook
   pub enum TocOp {
       Rename { chapter_key: ChapterKey, title: String },
       MergeWithPrevious { chapter_key: ChapterKey },
@@ -419,14 +418,17 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
   ```
 - **Quy tắc thiết kế (quyết định đã chốt):**
   - Áp bản sửa lên **bản đã Re-cook** (người dùng sửa đúng thứ họ đang nhìn thấy), không áp lên bản gốc trước Re-cook.
-  - Khi áp: tìm block theo `fingerprint` trong chương; không thấy thì thử `block_ordinal`; vẫn không khớp thì đưa vào danh sách **`orphaned`** để UI báo, tuyệt đối không im lặng bỏ đi.
+  - Neo dựa trên bản Re-cook trước khi áp lớp phủ. Tìm `fingerprint` trong chương gốc. Khi có nhiều kết quả, dùng `block_ordinal` nếu dấu vân tay tại vị trí đó khớp. Theo dõi block qua các thao tác mục lục rồi áp bản sửa văn bản. Bản sửa không xác định được đích được đưa vào báo cáo `orphaned` để UI hiển thị.
+  - `SplitAt` bắt đầu chương mới ngay sau block được chọn. Gộp hoặc xóa chương cần có chương đứng trước để nhận nội dung.
   - Markup nhẹ hai chiều: `<em>/<i>` ↔ `*...*`, `<strong>/<b>` ↔ `**...**`; `sup/sub` giữ nguyên thẻ; đoạn chưa sửa giữ nguyên `html_inline` gốc (không mất định dạng).
-  - Lưu bền vào SQLite (WAL) theo `file_hash`; ghi sau mỗi lần commit một bản sửa (debounce 500 ms).
+  - Lưu bền vào SQLite (WAL) theo `file_hash`. API lưu đồng bộ ở `epubpress-core`; bộ điều khiển Live Preview ở Task 5.3b ghi các bản sửa đã commit với debounce 500 ms.
 - **Các bước TDD:**
   1. **RED:** Viết các test: `edits_roundtrip_markup_preserves_italic_bold`, `anchor_survives_reflow_by_fingerprint`, `orphaned_edit_is_reported_not_dropped`, `undo_redo_restores_exact_state`, `edits_persist_and_reload_by_file_hash`.
   2. **GREEN:** Cài đặt model, `apply_edits(&mut BookIR, &BookEdits) -> ApplyReport { applied, orphaned }`, repo SQLite.
   3. **VERIFY:** `cargo test -p epubpress-core edits`
 - **Commit:** `feat(core): add BookEdits overlay with fingerprint anchors, undo/redo and SQLite persistence`
+
+**Phase 1 Gate:** Hoàn thành Task 1.1–1.8, `cargo test -p epubpress-core --locked` xanh 100% và `cargo clippy -p epubpress-core --all-targets --locked -- -D warnings` thành công.
 
 ---
 
@@ -1104,6 +1106,7 @@ Phase 0 (Workspace + Slint Shell + Font Test Savi 6S)
   - Đoạn đã sửa có chấm nhận diện; nút **Hoàn tác về bản gốc** theo từng đoạn và cho cả sách.
   - Hộp **"Bản sửa không tìm thấy vị trí"** (danh sách `orphaned`) khi đổi quy tắc làm mất neo, cho phép người dùng áp lại thủ công hoặc bỏ.
   - Định dạng in nghiêng / đậm giữ qua markup nhẹ `*...*`, `**...**`.
+  - Lưu bản sửa đã commit qua API của Task 1.8 với debounce 500 ms. Ghi bản sửa đang chờ khi đổi sách hoặc đóng ứng dụng.
 - **Kiểm chứng:** e2e: sửa 1 đoạn → xuất EPUB chứa đúng chữ mới và pass `epubveri`; đổi quy tắc Re-cook → bản sửa vẫn còn; tắt mở lại app → bản sửa vẫn còn.
 - **Commit:** `feat(ui): add inline paragraph editor with undo/redo, delete/insert and orphaned-edit recovery`
 

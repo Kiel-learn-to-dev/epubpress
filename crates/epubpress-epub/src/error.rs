@@ -11,6 +11,15 @@ pub enum EpubError {
     #[error("Image processing error: {0}")]
     Image(#[from] image::ImageError),
 
+    #[error("Could not ingest the source book: {0}")]
+    Ingest(String),
+
+    #[error("Core processing failed: {0}")]
+    Core(String),
+
+    #[error("Chapter {chapter_id} contains one unsplittable block of {bytes} bytes")]
+    ChapterTooLarge { chapter_id: String, bytes: usize },
+
     #[error("Font không hợp lệ: {0}")]
     InvalidFont(String),
 
