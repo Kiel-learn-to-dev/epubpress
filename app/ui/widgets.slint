@@ -10,6 +10,7 @@ export component Btn inherits Rectangle {
     callback clicked();
 
     height: 40px;
+    min-width: label.preferred-width + 24px;
     border-radius: Theme.radius-sm;
     border-width: 1px;
     border-color: fs.has-focus ? Theme.accent
@@ -35,7 +36,8 @@ export component Btn inherits Rectangle {
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); fs.focus(); }
     }
-    Text {
+    label := Text {
+        width: parent.width;
         text: root.text;
         font-family: Theme.font-ui;
         font-size: Theme.fs-small + 1px;

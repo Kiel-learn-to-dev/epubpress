@@ -44,6 +44,7 @@ export component MainWindow inherits Window {
     in property <[ReaderBlock]> reader-blocks;
     in property <[EditIssue]> edit-issues;
     in property <[LineBreakRow]> line-break-candidates;
+    in property <[LineBreakRow]> joined-line-breaks;
     in property <bool> line-break-review-enabled: true;
     in-out property <int> selected-chapter: -1;
     in-out property <bool> editor-enabled: false;
@@ -96,6 +97,7 @@ export component MainWindow inherits Window {
     callback issue-reapply(int, int);
     callback issue-drop(int);
     callback review-line-break(int, bool);
+    callback unjoin-line-break(int);
     in property <bool> can-open-output: false;
     in property <int> run-state: 0;
     in-out property <int> active-tab <=> preview.active-tab;
@@ -183,6 +185,7 @@ export component MainWindow inherits Window {
             reader-blocks: root.reader-blocks;
             edit-issues: root.edit-issues;
             line-break-candidates: root.line-break-candidates;
+            joined-line-breaks: root.joined-line-breaks;
             line-break-review-enabled: root.rule-reflow;
             selected-chapter <=> root.selected-chapter;
             editor-enabled <=> root.editor-enabled;
@@ -216,6 +219,7 @@ export component MainWindow inherits Window {
             issue-reapply(i, target) => { root.issue-reapply(i, target); }
             issue-drop(i) => { root.issue-drop(i); }
             review-line-break(i, join) => { root.review-line-break(i, join); }
+            unjoin-line-break(i) => { root.unjoin-line-break(i); }
         }
 
         PresetsPanel {

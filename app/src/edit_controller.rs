@@ -216,7 +216,12 @@ impl EditSession {
                     Block::Paragraph { html_inline, .. } => epubpress_core::html_plain_text(html_inline),
                     _ => return None,
                 };
-                Some((chapter_ordinal, chapter.title.clone(), previous_text, next_text))
+                Some((
+                    chapter_ordinal,
+                    chapter.title.clone(),
+                    tail_chars(&previous_text, 150),
+                    head_chars(&next_text, 150),
+                ))
             })
             .collect()
     }
@@ -233,6 +238,64 @@ impl EditSession {
                 join,
             }));
         }
+    }
+
+    /// Các chỗ đã nối: (chỉ số quyết định, tên chương, đuôi đoạn trước, đầu đoạn sau).
+    pub fn joined_line_breaks(&self) -> Vec<(usize, String, String, String)> {
+        let baseline = &self.prepared.baseline;
+        let text = |anchor: &BlockAnchor| match baseline
+            .chapters
+            .get(anchor.chapter_ordinal)?
+            .blocks
+            .get(anchor.block_ordinal)?
+        {
+            Block::Paragraph { html_inline, .. } => {
+                Some(epubpress_core::html_plain_text(html_inline))
+            }
+            _ => None,
+        };
+        self.edits()
+            .line_break_decisions
+            .iter()
+            .enumerate()
+            .filter(|(_, decision)| decision.join)
+            .filter_map(|(index, decision)| {
+                let chapter = baseline.chapters.get(decision.previous.chapter_ordinal)?;
+                Some((
+                    index,
+                    chapter.title.clone(),
+                    tail_chars(&text(&decision.previous)?, 150),
+                    head_chars(&text(&decision.next)?, 150),
+                ))
+            })
+            .collect()
+    }
+
+    /// Đổi một chỗ đã nối thành giữ xuống dòng.
+    pub fn unjoin_line_break(&mut self, decision_index: usize) {
+        self.change(|edits| {
+            if let Some(decision) = edits.line_break_decisions.get_mut(decision_index) {
+                decision.join = false;
+            }
+        });
+    }
+
+    /// Nối mọi chỗ nghi ngắt dòng chưa được duyệt, trong một bước hoàn tác.
+    pub fn join_all_line_breaks(&mut self) -> usize {
+        let pairs = self.unresolved_line_break_pairs();
+        let count = pairs.len();
+        if count > 0 {
+            self.change(|edits| {
+                edits.line_break_decisions.extend(pairs.into_iter().map(
+                    |(previous, next, ..)| LineBreakDecision {
+                        previous,
+                        next,
+                        join: true,
+                    },
+                ));
+            });
+        }
+        count
     }
 
     fn unresolved_line_break_pairs(
@@ -383,4 +446,23 @@ pub fn editable_markup(block: &Block) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+/// Giữ `max` ký tự cuối của đoạn, thêm "…" nếu đã cắt.
+fn tail_chars(text: &str, max: usize) -> String {
+    let count = text.chars().count();
+    if count <= max {
+        return text.to_string();
+    }
+    let tail: String = text.chars().skip(count - max).collect();
+    format!("…{}", tail.trim_start())
+}
+
+/// Giữ `max` ký tự đầu của đoạn, thêm "…" nếu đã cắt.
+fn head_chars(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let head: String = text.chars().take(max).collect();
+    format!("{}…", head.trim_end())
 }

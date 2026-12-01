@@ -36,6 +36,7 @@ pub fn clear(ui: &MainWindow) {
     ui.set_reader_blocks(model(Vec::new()));
     ui.set_edit_issues(model(Vec::new()));
     ui.set_line_break_candidates(model(Vec::new()));
+    ui.set_joined_line_breaks(model(Vec::new()));
     ui.set_selected_chapter(-1);
     ui.set_editor_block_index(-1);
     ui.set_editor_enabled(false);
@@ -372,6 +373,18 @@ fn sync_book(ui: &MainWindow, session: &EditSession, preferred_key: Option<&str>
             })
             .collect(),
     ));
+    ui.set_joined_line_breaks(model(
+        session
+            .joined_line_breaks()
+            .into_iter()
+            .map(|(index, chapter, previous, next)| LineBreakRow {
+                index: index as i32,
+                chapter: chapter.into(),
+                previous: previous.into(),
+                next: next.into(),
+            })
+            .collect(),
+    ));
     ui.set_can_undo_edit(session.can_undo());
     ui.set_can_redo_edit(session.can_redo());
     sync_chapter(ui, session, selected);
@@ -601,6 +614,11 @@ pub fn wire_reader(ui: &MainWindow, state: &Arc<Mutex<QueueState>>) {
     wire!(on_review_line_break, |a, candidate, join| a.mutate(|editor, _| {
         if let Some(candidate) = index(candidate) {
             editor.decide_line_break(candidate, join);
+        }
+    }));
+    wire!(on_unjoin_line_break, |a, decision| a.mutate(|editor, _| {
+        if let Some(decision) = index(decision) {
+            editor.unjoin_line_break(decision);
         }
     }));
     wire!(on_issue_reapply, |a, issue, block| a.mutate(

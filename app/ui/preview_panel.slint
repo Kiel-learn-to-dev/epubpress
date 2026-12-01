@@ -56,6 +56,8 @@ export component PreviewPanel inherits Rectangle {
     in property <[ReaderBlock]> reader-blocks;
     in property <[EditIssue]> edit-issues;
     in property <[LineBreakRow]> line-break-candidates;
+    in property <[LineBreakRow]> joined-line-breaks;
+    in-out property <bool> show-joined-breaks: false;
     in property <bool> line-break-review-enabled: true;
     in-out property <int> selected-chapter: -1;
     in-out property <int> selected-toc-index: -1;
@@ -93,6 +95,7 @@ export component PreviewPanel inherits Rectangle {
     callback issue-reapply(int, int);
     callback issue-drop(int);
     callback review-line-break(int, bool);
+    callback unjoin-line-break(int);
 
     editor-keys := FocusScope {
         width: 0px;
@@ -148,8 +151,8 @@ export component PreviewPanel inherits Rectangle {
                         root.select-reader-chapter(index);
                     }
                 }
-                Btn { text: "Trước"; width: 58px; enabled: root.selected-chapter > 0; clicked => { root.reader-previous(); } }
-                Btn { text: "Sau"; width: 48px; enabled: root.selected-chapter + 1 < root.reader-chapters.length; clicked => { root.reader-next(); } }
+                Btn { text: "Trước"; enabled: root.selected-chapter > 0; clicked => { root.reader-previous(); } }
+                Btn { text: "Sau"; enabled: root.selected-chapter + 1 < root.reader-chapters.length; clicked => { root.reader-next(); } }
                 Rectangle { horizontal-stretch: 1; }
                 reader-edit-toggle := Btn {
                     text: root.editor-enabled ? "Xong chỉnh sửa" : "Sửa văn bản";
@@ -167,9 +170,9 @@ export component PreviewPanel inherits Rectangle {
             if root.editor-enabled && !root.show-before: HorizontalLayout {
                 height: 32px;
                 spacing: Theme.space-sm;
-                Btn { text: "Hoàn tác"; width: 78px; height: 32px; enabled: root.can-undo-edit; clicked => { root.undo-edit(); } }
-                Btn { text: "Làm lại"; width: 70px; height: 32px; enabled: root.can-redo-edit; clicked => { root.redo-edit(); } }
-                Btn { text: "Bỏ bản sửa"; width: 94px; height: 32px; kind: 3; clicked => { root.reset-book(); } }
+                Btn { text: "Hoàn tác"; height: 32px; enabled: root.can-undo-edit; clicked => { root.undo-edit(); } }
+                Btn { text: "Làm lại"; height: 32px; enabled: root.can-redo-edit; clicked => { root.redo-edit(); } }
+                Btn { text: "Bỏ bản sửa"; height: 32px; kind: 3; clicked => { root.reset-book(); } }
                 Text {
                     text: root.editor-block-index >= 0 ? "Ctrl+Enter để lưu" : "Bấm vào đoạn cần sửa";
                     color: Theme.text-muted;
@@ -477,17 +480,21 @@ export component PreviewPanel inherits Rectangle {
                 review-line-break-undo := Btn { text: "Hoàn tác"; height: 30px; enabled: root.can-undo-edit; clicked => { root.undo-edit(); } }
                 review-line-break-redo := Btn { text: "Làm lại"; height: 30px; enabled: root.can-redo-edit; clicked => { root.redo-edit(); } }
                 Rectangle { horizontal-stretch: 1; }
+                review-line-break-pending := Btn { text: "Cần rà (" + root.line-break-candidates.length + ")"; height: 30px; kind: root.show-joined-breaks ? 0 : 1; clicked => { root.show-joined-breaks = false; } }
+                review-line-break-joined := Btn { text: "Đã nối (" + root.joined-line-breaks.length + ")"; height: 30px; kind: root.show-joined-breaks ? 1 : 0; clicked => { root.show-joined-breaks = true; } }
             }
-            if root.line-break-candidates.length == 0: EmptyState {
-                title: root.line-break-review-enabled ? "Không còn chỗ cần rà" : "Đã tắt rà xuống dòng";
-                hint: root.line-break-review-enabled ? "Các chỗ đã chọn Nối hoặc Giữ xuống dòng được lưu cùng bản sửa." : "Bật tùy chọn Rà các đoạn nghi bị ngắt dòng ở cột thiết lập để xem các chỗ cần duyệt.";
+            if (root.show-joined-breaks ? root.joined-line-breaks.length : root.line-break-candidates.length) == 0: EmptyState {
+                title: root.show-joined-breaks ? "Chưa có chỗ nào đã nối" : (root.line-break-review-enabled ? "Không còn chỗ cần rà" : "Đã tắt rà xuống dòng");
+                hint: root.show-joined-breaks ? "Các chỗ được nối khi chuẩn hóa hoặc bấm Nối đoạn sẽ hiện ở đây để tách lại." : (root.line-break-review-enabled ? "Các chỗ đã chọn Nối hoặc Giữ xuống dòng được lưu cùng bản sửa." : "Bật tùy chọn Rà các đoạn nghi bị ngắt dòng ở cột thiết lập để xem các chỗ cần duyệt.");
             }
-            if root.line-break-candidates.length > 0: ScrollView {
+            if (root.show-joined-breaks ? root.joined-line-breaks.length : root.line-break-candidates.length) > 0: ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
                     spacing: Theme.space-sm;
-                    for row in root.line-break-candidates: Rectangle {
-                        min-height: 118px;
+                    for row in (root.show-joined-breaks ? root.joined-line-breaks : root.line-break-candidates): Rectangle {
+                        // Slint không tính chiều cao theo chữ xuống dòng, nên thẻ cố định
+                        // chiều cao; chữ đã được cắt ở phía Rust (đuôi/đầu đoạn).
+                        height: 232px;
                         border-radius: Theme.radius-md;
                         border-width: 1px;
                         border-color: Theme.border-subtle;
@@ -495,14 +502,14 @@ export component PreviewPanel inherits Rectangle {
                         VerticalLayout {
                             padding: Theme.space-md;
                             spacing: Theme.space-xs;
-                            Text { text: row.chapter; color: Theme.accent; font-weight: 700; }
-                            Text { text: row.previous + " ↵"; color: Theme.text-primary; wrap: word-wrap; }
-                            Text { text: row.next; color: Theme.text-primary; wrap: word-wrap; }
-                            Text { text: "Nếu nối: " + row.previous + " " + row.next; color: Theme.text-muted; wrap: word-wrap; }
+                            Text { text: row.chapter; color: Theme.accent; font-weight: 700; overflow: elide; }
+                            Text { height: 66px; text: row.previous + (root.show-joined-breaks ? " ⏎" : " ↵"); color: Theme.text-primary; wrap: word-wrap; overflow: elide; }
+                            Text { height: 66px; text: row.next; color: Theme.text-primary; wrap: word-wrap; overflow: elide; }
                             HorizontalLayout {
                                 spacing: Theme.space-sm;
-                                review-line-break-join := Btn { text: "Nối đoạn"; height: 30px; clicked => { root.review-line-break(row.index, true); } }
-                                review-line-break-keep := Btn { text: "Giữ xuống dòng"; height: 30px; kind: 0; clicked => { root.review-line-break(row.index, false); } }
+                                if !root.show-joined-breaks: review-line-break-join := Btn { text: "Nối đoạn"; height: 30px; clicked => { root.review-line-break(row.index, true); } }
+                                if !root.show-joined-breaks: review-line-break-keep := Btn { text: "Giữ xuống dòng"; height: 30px; kind: 0; clicked => { root.review-line-break(row.index, false); } }
+                                if root.show-joined-breaks: review-line-break-unjoin := Btn { text: "Tách lại"; height: 30px; kind: 0; clicked => { root.unjoin-line-break(row.index); } }
                             }
                         }
                     }

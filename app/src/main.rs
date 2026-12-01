@@ -295,6 +295,8 @@ fn wire(
             let Some(win) = ui_weak.upgrade() else { return };
             let rules = rules_from_ui(&win);
             let theme = theme_from_index(win.get_selected_theme());
+            let auto_join = win.get_rule_reflow();
+            let reload_handle = rt_handle.clone();
 
             let (jobs, out_dir, edit_db, cache) = {
                 let mut guard = lock_state(&st);
@@ -376,6 +378,16 @@ fn wire(
                                 "Tệp sách đã thay đổi. Hãy thêm lại tệp vào hàng đợi.".into()
                             );
                         }
+                        // Chuẩn hóa tự nối các đoạn nghi ngắt dòng; quyết định được lưu
+                        // cùng bản sửa để rà lại thủ công sau.
+                        let prepared = if auto_join {
+                            let mut session = edit_controller::EditSession::new(prepared, edits);
+                            session.join_all_line_breaks();
+                            session.save(db.as_deref())?;
+                            session.prepared
+                        } else {
+                            prepared
+                        };
                         export_prepared(&path, &out, theme, &rules, &excluded, &prepared)
                     })
                     .await
@@ -404,10 +416,17 @@ fn wire(
                     g.last_output.is_some()
                 };
                 let ui_c = ui_w.clone();
+                let st_c = Arc::clone(&st_bg);
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(win) = ui_c.upgrade() {
                         win.set_run_state(0);
                         win.set_can_open_output(any_done);
+                        if auto_join {
+                            // Bản sửa đã đổi trong DB: bỏ phiên cũ rồi nạp lại để tab Rà khớp.
+                            let row = win.get_selected_queue_index();
+                            lock_state(&st_c).editor = None;
+                            load_preview(&win, &st_c, &reload_handle, row);
+                        }
                     }
                 });
             });
