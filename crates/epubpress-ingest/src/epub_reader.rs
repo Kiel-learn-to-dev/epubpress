@@ -4,7 +4,8 @@ use std::io::Read;
 use std::path::Path;
 
 use epubpress_core::{
-    compute_bytes_sha256, escape_xml, Block, BookIR, BookMetadata, Chapter, ImageAsset,
+    compute_bytes_sha256, escape_xml, html_plain_text, Block, BookIR, BookMetadata, Chapter,
+    ImageAsset,
 };
 
 use quick_xml::events::Event;
@@ -47,7 +48,10 @@ impl FormatReader for EpubReader {
 
         // 3. Parse OPF: metadata, manifest, spine
         let opf_xml = read_zip_string(&mut archive, &opf_path)?;
-        let (metadata, manifest, spine, cover_id) = parse_opf(&opf_xml);
+        let (metadata, manifest, spine, cover_id, mut toc_files) = parse_opf(&opf_xml);
+        // Mục lục EPUB 3 (nav) được ưu tiên hơn NCX khi cùng trỏ tới một file.
+        toc_files.sort_by_key(|(_, is_nav)| !*is_nav);
+        let toc_labels = read_toc_labels(&mut archive, &opf_dir, &toc_files);
 
         // 4. Trích xuất ảnh & bìa từ manifest
         let mut assets = Vec::new();
@@ -72,10 +76,12 @@ impl FormatReader for EpubReader {
                     height: h,
                     excluded: false,
                 };
-                href_to_asset_id.insert(full_path, id.clone());
                 if cover_id.as_deref() == Some(id.as_str()) {
+                    // Ảnh bìa được packager xuất riêng; không map vào href để trang bìa
+                    // gốc (<img src=cover.jpg>) không tạo Figure trỏ tới asset không tồn tại.
                     cover = Some(asset);
                 } else {
+                    href_to_asset_id.insert(full_path, id.clone());
                     assets.push(asset);
                 }
             }
@@ -96,6 +102,7 @@ impl FormatReader for EpubReader {
                 continue;
             };
             let chapter_dir = full_path.rsplit_once('/').map_or("", |(dir, _)| dir);
+            let nav_title = toc_labels.get(&full_path).cloned();
             let (ch_title, blocks) = extract_blocks(
                 &xhtml,
                 |src| {
@@ -106,9 +113,12 @@ impl FormatReader for EpubReader {
                 &mut p_counter,
             );
             if !blocks.is_empty() {
+                let title = nav_title.or(ch_title).unwrap_or_else(|| {
+                    untitled_label(&blocks, &metadata.title, idx, !toc_labels.is_empty())
+                });
                 chapters.push(Chapter {
                     id: format!("ch_{:02}", idx + 1),
-                    title: ch_title.unwrap_or_else(|| format!("Chương {}", idx + 1)),
+                    title,
                     blocks,
                 });
             }
@@ -186,6 +196,182 @@ fn read_zip_bytes(archive: &mut ZipArchive<File>, name: &str) -> Result<Vec<u8>,
     Ok(buf)
 }
 
+/// Tên của file không có trong mục lục gốc và không có tiêu đề. Khi sách có mục lục gốc,
+/// không đánh số "Chương N" (dễ nhầm với chương thật): lấy dòng chữ đầu tiên, rút gọn.
+fn untitled_label(
+    blocks: &[Block],
+    book_title: &str,
+    index: usize,
+    has_source_toc: bool,
+) -> String {
+    if !has_source_toc {
+        return format!("Chương {}", index + 1);
+    }
+    let first_line = blocks.iter().find_map(|block| match block {
+        Block::Paragraph { html_inline, .. } => {
+            let text = normalize_label(&html_plain_text(html_inline));
+            (!text.is_empty()).then_some(text)
+        }
+        _ => None,
+    });
+    let label = first_line.unwrap_or_else(|| normalize_label(book_title));
+    if label.is_empty() {
+        return format!("Mục {}", index + 1);
+    }
+    if label.chars().count() > 60 {
+        format!("{}…", label.chars().take(60).collect::<String>())
+    } else {
+        label
+    }
+}
+
+/// Nhãn mục lục theo file đích (đường dẫn trong zip). Giữ nhãn đầu tiên của mỗi file,
+/// theo thứ tự xuất hiện trong mục lục.
+fn read_toc_labels(
+    archive: &mut ZipArchive<File>,
+    opf_dir: &str,
+    toc_files: &TocFiles,
+) -> HashMap<String, String> {
+    let mut labels = HashMap::new();
+    for (href, is_nav) in toc_files {
+        let path = join_zip_path(opf_dir, href);
+        let Ok(xml) = read_zip_string(archive, &path) else {
+            continue;
+        };
+        let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+        let entries = if *is_nav {
+            toc_labels_from_nav(&xml, dir)
+        } else {
+            toc_labels_from_ncx(&xml, dir)
+        };
+        for (target, label) in entries {
+            labels.entry(target).or_insert(label);
+        }
+    }
+    labels
+}
+
+/// Các cặp (đường dẫn đích, nhãn) của NCX, theo thứ tự tài liệu.
+/// Mỗi `navPoint` khai `navLabel` trước `content`, nên nhãn cha đi trước nhãn con.
+fn toc_labels_from_ncx(xml: &str, toc_dir: &str) -> Vec<(String, String)> {
+    let mut reader = Reader::from_str(xml);
+    let mut entries = Vec::new();
+    let (mut in_nav_label, mut in_text) = (false, false);
+    let mut label = String::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => match e.local_name().as_ref() {
+                b"navLabel" => {
+                    in_nav_label = true;
+                    label.clear();
+                }
+                b"text" if in_nav_label => in_text = true,
+                b"content" => push_ncx_content(&e, toc_dir, &label, &mut entries),
+                _ => {}
+            },
+            Ok(Event::Empty(e)) if e.local_name().as_ref() == b"content" => {
+                push_ncx_content(&e, toc_dir, &label, &mut entries);
+            }
+            Ok(Event::Text(t)) if in_text => {
+                label.push_str(&t.unescape().unwrap_or_default());
+            }
+            Ok(Event::End(e)) => match e.local_name().as_ref() {
+                b"text" => in_text = false,
+                b"navLabel" => in_nav_label = false,
+                _ => {}
+            },
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    entries
+}
+
+fn push_ncx_content(
+    e: &quick_xml::events::BytesStart<'_>,
+    toc_dir: &str,
+    label: &str,
+    entries: &mut Vec<(String, String)>,
+) {
+    let Some(src) = e.try_get_attribute("src").ok().flatten() else {
+        return;
+    };
+    let Ok(src) = src.unescape_value() else {
+        return;
+    };
+    let target = join_zip_path(toc_dir, &percent_decode(&src));
+    entries.push((target, normalize_label(label)));
+}
+
+/// Các cặp (đường dẫn đích, nhãn) của mục lục EPUB 3, theo thứ tự tài liệu.
+/// Chỉ đọc `<nav epub:type="toc">`; mỗi liên kết lấy toàn bộ chữ bên trong.
+fn toc_labels_from_nav(xhtml: &str, nav_dir: &str) -> Vec<(String, String)> {
+    let mut reader = Reader::from_str(xhtml);
+    let mut entries = Vec::new();
+    let mut in_toc = false;
+    let mut link: Option<String> = None;
+    let mut label = String::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) if e.local_name().as_ref() == b"nav" => {
+                in_toc = e.attributes().flatten().any(|a| {
+                    a.key.as_ref() == b"epub:type"
+                        && a.unescape_value().is_ok_and(|value| {
+                            value.split_ascii_whitespace().any(|kind| kind == "toc")
+                        })
+                });
+            }
+            Ok(Event::End(e)) if e.local_name().as_ref() == b"nav" => in_toc = false,
+            Ok(Event::Start(e)) if in_toc && e.local_name().as_ref() == b"a" => {
+                link = e
+                    .try_get_attribute("href")
+                    .ok()
+                    .flatten()
+                    .and_then(|href| href.unescape_value().ok())
+                    .map(|href| join_zip_path(nav_dir, &percent_decode(&href)));
+                label.clear();
+            }
+            Ok(Event::Text(t)) if link.is_some() => {
+                // Khoảng trắng giữa các phần tử con (span) để chữ không dính vào nhau.
+                label.push(' ');
+                label.push_str(&t.unescape().unwrap_or_default());
+            }
+            Ok(Event::End(e)) if link.is_some() && e.local_name().as_ref() == b"a" => {
+                if let Some(target) = link.take() {
+                    entries.push((target, normalize_label(&label)));
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    entries
+}
+
+fn normalize_label(label: &str) -> String {
+    label.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Giải mã `%XX` trong đường dẫn (UTF-8), để `chuong%201.xhtml` khớp với file trong zip.
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+            if let Some(byte) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn join_zip_path(base: &str, rel: &str) -> String {
     let rel = rel.split(['?', '#']).next().unwrap_or_default();
     let base = if rel.starts_with('/') { "" } else { base };
@@ -220,22 +406,26 @@ fn extract_opf_path(xml: &str) -> Option<String> {
 
 type ManifestMap = HashMap<String, (String, String)>;
 
-fn parse_opf(opf_xml: &str) -> (BookMetadata, ManifestMap, Vec<String>, Option<String>) {
+/// (href, là mục lục EPUB 3 `nav`?) của mọi file mục lục khai trong manifest.
+type TocFiles = Vec<(String, bool)>;
+
+fn parse_opf(opf_xml: &str) -> (BookMetadata, ManifestMap, Vec<String>, Option<String>, TocFiles) {
     let mut reader = Reader::from_str(opf_xml);
     let mut metadata = BookMetadata::default();
     let mut manifest = HashMap::new();
     let mut spine = Vec::new();
     let mut cover_id = None;
+    let mut toc_files = Vec::new();
     let mut current_tag = String::new();
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
                 current_tag = String::from_utf8_lossy(e.local_name().as_ref()).to_string();
-                inspect_opf_element(&e, &mut manifest, &mut spine, &mut cover_id);
+                inspect_opf_element(&e, &mut manifest, &mut spine, &mut cover_id, &mut toc_files);
             }
             Ok(Event::Empty(e)) => {
-                inspect_opf_element(&e, &mut manifest, &mut spine, &mut cover_id);
+                inspect_opf_element(&e, &mut manifest, &mut spine, &mut cover_id, &mut toc_files);
             }
             Ok(Event::Text(t)) => {
                 let text = t.unescape().unwrap_or_default().trim().to_string();
@@ -258,7 +448,7 @@ fn parse_opf(opf_xml: &str) -> (BookMetadata, ManifestMap, Vec<String>, Option<S
         }
     }
 
-    (metadata, manifest, spine, cover_id)
+    (metadata, manifest, spine, cover_id, toc_files)
 }
 
 fn inspect_opf_element(
@@ -266,6 +456,7 @@ fn inspect_opf_element(
     manifest: &mut ManifestMap,
     spine: &mut Vec<String>,
     cover_id: &mut Option<String>,
+    toc_files: &mut TocFiles,
 ) {
     let name = e.local_name();
     let mut attrs = HashMap::new();
@@ -289,6 +480,12 @@ fn inspect_opf_element(
                 .unwrap_or(false)
             {
                 *cover_id = Some(id.clone());
+            }
+            let is_nav = attrs.get("properties").is_some_and(|p| {
+                p.split_ascii_whitespace().any(|property| property == "nav")
+            });
+            if is_nav || mt == "application/x-dtbncx+xml" {
+                toc_files.push((href.clone(), is_nav));
             }
             manifest.insert(id.clone(), (href.clone(), mt.clone()));
         }
@@ -348,7 +545,7 @@ fn extract_blocks(
             }
             continue;
         }
-        let plain = element.text().collect::<String>().trim().to_string();
+        let plain = text_with_word_breaks(&element);
         if plain.is_empty() {
             continue;
         }
@@ -446,6 +643,48 @@ fn is_book_link(href: &str) -> bool {
     }
 }
 
+/// Text của tiêu đề/đoạn trích dẫn, có khoảng trắng tại ranh giới `<br>` và `<span>`.
+/// Ví dụ `<span>Chương một</span><span>Ông Ba Quốc</span>` cho "Chương một Ông Ba Quốc",
+/// không phải "Chương mộtÔng Ba Quốc".
+fn text_with_word_breaks(element: &ElementRef<'_>) -> String {
+    let mut output = String::new();
+    push_text_with_word_breaks(element, &mut output, 0);
+    output.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn push_text_with_word_breaks(element: &ElementRef<'_>, output: &mut String, depth: usize) {
+    for child in element.children() {
+        if let Some(text) = child.value().as_text() {
+            output.push_str(text);
+            continue;
+        }
+        let Some(child) = ElementRef::wrap(child) else {
+            continue;
+        };
+        let tag = child.value().name();
+        match tag {
+            "script" | "style" => continue,
+            "br" => {
+                output.push(' ');
+                continue;
+            }
+            _ => {}
+        }
+        let is_span = tag == "span";
+        if is_span {
+            output.push(' ');
+        }
+        if depth < 128 {
+            push_text_with_word_breaks(&child, output, depth + 1);
+        } else {
+            output.extend(child.text());
+        }
+        if is_span {
+            output.push(' ');
+        }
+    }
+}
+
 fn contains_child_block(element: &ElementRef<'_>, selector: &Selector) -> bool {
     element
         .select(selector)
@@ -520,6 +759,112 @@ mod tests {
         assert!(!html_inline.contains("class="));
         assert!(!html_inline.contains("style="));
         assert!(matches!(blocks[1], Block::Figure { ref asset_id, .. } if asset_id == "figure"));
+    }
+
+    #[test]
+    fn ncx_labels_follow_document_order_and_resolve_relative_paths() {
+        let ncx = r#"<ncx><navMap>
+            <navPoint id="np11"><navLabel><text>Chương một: Ông Ba Quốc</text></navLabel><content src="text/chuong-1.xhtml#h3"/>
+                <navPoint id="np4"><navLabel><text>Buổi chia tay</text></navLabel><content src="text/chuong-1.xhtml#h4"/></navPoint>
+            </navPoint>
+            <navPoint id="np12"><navLabel><text>Chương hai</text></navLabel><content src="text/chuong%202.xhtml"/></navPoint>
+        </navMap></ncx>"#;
+        assert_eq!(
+            toc_labels_from_ncx(ncx, "OEBPS"),
+            vec![
+                ("OEBPS/text/chuong-1.xhtml".to_string(), "Chương một: Ông Ba Quốc".to_string()),
+                ("OEBPS/text/chuong-1.xhtml".to_string(), "Buổi chia tay".to_string()),
+                ("OEBPS/text/chuong 2.xhtml".to_string(), "Chương hai".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn nav_labels_come_only_from_toc_nav_and_keep_span_words_apart() {
+        let nav = r#"<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
+            <nav epub:type="landmarks"><ol><li><a href="x.xhtml">Bìa</a></li></ol></nav>
+            <nav epub:type="toc"><ol>
+                <li><a href="index_split_012.html#sec_chuong_1"><span class="toc-main">Chương 1: HÒA BÌNH</span><span class="toc-sub">Điệp viên</span></a></li>
+            </ol></nav>
+        </body></html>"#;
+        assert_eq!(
+            toc_labels_from_nav(nav, "OEBPS"),
+            vec![(
+                "OEBPS/index_split_012.html".to_string(),
+                "Chương 1: HÒA BÌNH Điệp viên".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn toc_labels_keep_ampersand_entities() {
+        let ncx = r#"<ncx><navMap><navPoint><navLabel><text>Phụ lục: Ký ức đồng đội &amp; Phỏng vấn</text></navLabel><content src="a.xhtml"/></navPoint></navMap></ncx>"#;
+        assert_eq!(
+            toc_labels_from_ncx(ncx, ""),
+            vec![("a.xhtml".to_string(), "Phụ lục: Ký ức đồng đội & Phỏng vấn".to_string())]
+        );
+        let nav = r#"<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="a.xhtml">Tom &amp; Jerry</a></li></ol></nav></body></html>"#;
+        assert_eq!(
+            toc_labels_from_nav(nav, ""),
+            vec![("a.xhtml".to_string(), "Tom & Jerry".to_string())]
+        );
+    }
+
+    #[test]
+    fn percent_decode_handles_utf8_escapes_and_keeps_bad_escapes() {
+        assert_eq!(percent_decode("a%20b%C3%A9.xhtml"), "a bé.xhtml");
+        assert_eq!(percent_decode("100%.xhtml"), "100%.xhtml");
+    }
+
+    #[test]
+    fn heading_text_keeps_word_breaks_between_spans_and_br() {
+        let xhtml = r#"<html><body>
+            <h1 class="chapter"><span class="chnum">Chương một</span><span class="chtitle">Ông Ba Quốc</span></h1>
+            <h2>Chương hai<br/>Campuchia</h2>
+        </body></html>"#;
+        let mut counter = 0;
+        let (title, blocks) = extract_blocks_from_xhtml(xhtml, &HashMap::new(), &mut counter);
+        assert_eq!(title.as_deref(), Some("Chương một Ông Ba Quốc"));
+        assert!(matches!(&blocks[0], Block::Heading { text, .. } if text == "Chương một Ông Ba Quốc"));
+        assert!(matches!(&blocks[1], Block::Heading { text, .. } if text == "Chương hai Campuchia"));
+    }
+
+    #[test]
+    fn epub_cover_page_does_not_create_orphan_figure() {
+        let tmp = Builder::new().suffix(".epub").tempfile().unwrap();
+        let mut z = ZipWriter::new(tmp.reopen().unwrap());
+        let opts = SimpleFileOptions::default();
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgb8(10, 10)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let opf = r#"<package version="3.0" xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <metadata><dc:title>Bìa</dc:title></metadata>
+            <manifest>
+                <item id="cover" href="text/cover.xhtml" media-type="application/xhtml+xml"/>
+                <item id="c1" href="text/c1.xhtml" media-type="application/xhtml+xml"/>
+                <item id="img-cover" href="images/cover.png" media-type="image/png" properties="cover-image"/>
+            </manifest>
+            <spine><itemref idref="cover"/><itemref idref="c1"/></spine>
+        </package>"#;
+        for (name, data) in [
+            ("META-INF/container.xml", &br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#[..]),
+            ("OEBPS/content.opf", opf.as_bytes()),
+            ("OEBPS/text/cover.xhtml", br#"<html><body><div class="cover"><img src="../images/cover.png"/></div></body></html>"#),
+            ("OEBPS/text/c1.xhtml", "<html><body><h1>Một</h1><p>Nội dung</p></body></html>".as_bytes()),
+            ("OEBPS/images/cover.png", png.as_slice()),
+        ] {
+            z.start_file(name, opts).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap();
+        let book = EpubReader.read_from_path(tmp.path()).unwrap();
+        assert!(book.cover.is_some());
+        assert!(book
+            .chapters
+            .iter()
+            .flat_map(|c| &c.blocks)
+            .all(|b| !matches!(b, Block::Figure { .. })));
     }
 
     #[test]

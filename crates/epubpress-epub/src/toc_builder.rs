@@ -21,8 +21,9 @@ pub struct TocEntry {
     pub ai_suggested: bool,
 }
 
-/// Smart TOC Lớp 1 (kế thừa gốc hợp lệ) + Lớp 2 (Rust heuristic tách chương & giữ < 150 KB/chương).
-pub fn build_smart_toc_l1_l2(ir: &mut BookIR) -> Vec<TocEntry> {
+/// Lớp 1: sách chỉ có một chương thì dò tiêu đề "Chương/Phần/..." để tách thành nhiều chương.
+/// Sách đã có nhiều chương được giữ nguyên.
+pub fn split_single_chapter(ir: &mut BookIR) {
     if ir.chapters.len() == 1 {
         let single = ir.chapters.remove(0);
         let mut split_chapters: Vec<Chapter> = Vec::new();
@@ -70,6 +71,11 @@ pub fn build_smart_toc_l1_l2(ir: &mut BookIR) -> Vec<TocEntry> {
         }
         ir.chapters = split_chapters;
     }
+}
+
+/// Smart TOC Lớp 1 (kế thừa gốc hợp lệ) + Lớp 2 (Rust heuristic tách chương & giữ < 150 KB/chương).
+pub fn build_smart_toc_l1_l2(ir: &mut BookIR) -> Vec<TocEntry> {
+    split_single_chapter(ir);
 
     // Bảo vệ ngưỡng < 150 KB/file chương bằng cách cắt mềm theo ranh giới block nếu quá lớn
     let mut bounded_chapters = Vec::with_capacity(ir.chapters.len());

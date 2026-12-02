@@ -10,7 +10,7 @@ use epubpress_ingest::ingest_file;
 
 use crate::error::EpubError;
 use crate::recook::{run_recook_pipeline, RecookReport};
-use crate::toc_builder::{build_smart_toc_l1_l2, TocEntry};
+use crate::toc_builder::{split_single_chapter, TocEntry};
 use crate::xhtml::render_chapter_xhtml;
 
 const CACHE_CAPACITY: usize = 3;
@@ -157,13 +157,15 @@ pub fn prepare_book(
 
 /// Shape a cloned editor snapshot for EPUB export.
 ///
-/// User-authored TOC operations preserve chapter boundaries. Automatic chapter
-/// detection and size splitting run only when the user has not edited the TOC.
+/// The exported TOC always lists the same chapters the editor shows. Size
+/// splitting only creates extra XHTML files and never adds TOC entries, so a
+/// text edit cannot change the table of contents. Automatic detection of
+/// chapters inside a single-chapter book runs only while the user has not
+/// edited the TOC.
 pub fn prepare_export(prepared: &PreparedBook) -> Result<(BookIR, Vec<TocEntry>), EpubError> {
     let mut book = prepared.book.clone();
     if prepared.edits.toc_ops.is_empty() {
-        let toc = build_smart_toc_l1_l2(&mut book);
-        return Ok((book, toc));
+        split_single_chapter(&mut book);
     }
     split_for_export(&mut book)
 }
@@ -320,6 +322,33 @@ mod tests {
     use crate::packager::{package_and_validate_epub, run_epubveri, PackageOptions};
 
     use super::*;
+
+    #[test]
+    fn export_toc_matches_chapters_even_when_a_chapter_is_size_split() {
+        let para = |i: usize| Block::Paragraph {
+            id: format!("p{i}"),
+            html_inline: "chữ ".repeat(2_000),
+        };
+        let mut book = BookIR {
+            chapters: vec![
+                Chapter {
+                    id: "ch_01".into(),
+                    title: "Chương 1".into(),
+                    blocks: (0..40).map(para).collect(),
+                },
+                Chapter {
+                    id: "ch_02".into(),
+                    title: "Chương 2".into(),
+                    blocks: vec![para(99)],
+                },
+            ],
+            ..Default::default()
+        };
+        let (export, toc) = split_for_export(&mut book).expect("export");
+        let titles: Vec<_> = toc.iter().map(|entry| entry.title.as_str()).collect();
+        assert_eq!(titles, ["Chương 1", "Chương 2"]);
+        assert!(export.chapters.len() > 2, "large chapter should become several files");
+    }
 
     fn sample_book(path: &Path) {
         fs::write(
